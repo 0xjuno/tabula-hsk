@@ -20,3 +20,4 @@ agents/.state/
 deployments/31337.json
 demo/results/local-*.json
 dashboard/config.json
+demo/hsp/31337/

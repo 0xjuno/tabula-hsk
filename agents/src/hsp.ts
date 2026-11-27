@@ -45,10 +45,11 @@ export type TokenChoice = {
   raw: unknown;
 };
 
-const evidenceDir = join(repoRoot, 'demo', 'hsp');
-function keep(name: string, v: unknown) {
-  mkdirSync(evidenceDir, { recursive: true });
-  writeFileSync(join(evidenceDir, name), JSON.stringify(v, null, 2) + '\n');
+// evidence of every HSP call, per chain (demo/hsp/<chainId>/); local runs are git-ignored
+function keep(chainId: number, name: string, v: unknown) {
+  const dir = join(repoRoot, 'demo', 'hsp', String(chainId));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, name), JSON.stringify(v, null, 2) + '\n');
 }
 
 /** Walk get_chain_config and find the entry for our settlement token. */
@@ -124,12 +125,12 @@ export class HspGateway implements SettlementGateway {
     const mcp = new McpClient(HSP_MCP_URL);
     const info = await mcp.initialize();
     const tools = await mcp.listTools();
-    keep('tools.json', { server: info?.serverInfo, tools });
+    keep(c.chain.id, 'tools.json', { server: info?.serverInfo, tools });
     const names = new Set(tools.map((t) => t.name.split(/[.:/]/).pop()));
     const missing = REQUIRED_TOOLS.filter((t) => !names.has(t));
     if (missing.length) throw new Error(`HSP MCP is missing tools: ${missing.join(', ')}`);
     const cfg = await mcp.call('get_chain_config', {});
-    keep('chain-config.json', cfg);
+    keep(c.chain.id, 'chain-config.json', cfg);
     const token = findToken(cfg, d.token, c.chain.id);
     if (!token)
       throw new Error(
@@ -181,10 +182,10 @@ export class HspGateway implements SettlementGateway {
     });
     const flowId = order.flow_id as string;
     const requestId = order.payment_request_id as string;
-    keep(`order-${cartId}.json`, order);
+    keep(this.c.chain.id, `order-${cartId}.json`, order);
 
     const prep = await this.mcp.call('prepare_payment', { flow_id: flowId, payer, protocol: t.protocol });
-    keep(`prepare-${cartId}.json`, { ...prep, eip712: prep.eip712 });
+    keep(this.c.chain.id, `prepare-${cartId}.json`, { ...prep, eip712: prep.eip712 });
     const e = prep.eip712 as { domain: any; types: Record<string, { name: string; type: string }[]>; primaryType: string; message: any };
 
     // verify before signing: the money must go to the leg's settlement address, from the
@@ -222,7 +223,7 @@ export class HspGateway implements SettlementGateway {
       cart_hash: prep.cart_hash,
     });
     const sub = await this.mcp.call('submit_payment', { payment_mandate_json: fin.payment_mandate_json });
-    keep(`submit-${cartId}.json`, sub);
+    keep(this.c.chain.id, `submit-${cartId}.json`, sub);
 
     const started = Date.now();
     let q: any;
@@ -234,7 +235,7 @@ export class HspGateway implements SettlementGateway {
       if (Date.now() - started > 10 * 60_000) break;
       await new Promise((r) => setTimeout(r, 15_000));
     }
-    keep(`query-${cartId}.json`, q);
+    keep(this.c.chain.id, `query-${cartId}.json`, q);
     const status = q?.payment?.status ?? q?.status ?? 'unknown';
     return {
       rail: 'hsp',
