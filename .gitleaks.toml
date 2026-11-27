@@ -1,0 +1,11 @@
+# gitleaks config: default rules, plus one allowlist entry.
+# Deployment and demo result files list contract addresses under keys like "token", which the
+# generic-api-key rule reads as a secret. A value that is exactly a 20-byte address is public;
+# private keys (32 bytes, 64 hex chars) still match and are still reported.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "public 20-byte addresses"
+regexTarget = "secret"
+regexes = ['''^0x[0-9a-fA-F]{40}$''']

@@ -6,6 +6,9 @@
 //   TABULA_RAIL=mock|hsp             (default mock)
 //   TABULA_SCALE=1                   (price multiplier; 0.01 turns $1,000 into $10)
 //   TABULA_SKIP_OVERDUE=1            (stop after the first settlement)
+//   TABULA_RPC=<url>                 (override the chain RPC, e.g. a local fork)
+//   TABULA_RUN_LABEL=fork            (tag the results file of a rehearsal)
+//   TABULA_GAS_TOPUP=0.02 TABULA_GAS_MIN=0.005  (HSK the deployer sends each role wallet below MIN)
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { formatEther, parseEther, type Address, type Hex } from 'viem';
@@ -43,6 +46,7 @@ const result: Record<string, unknown> = {
   tokenIsMock: d.tokenIsMock,
   kycSbtIsMock: d.kycSbtIsMock,
   startedAt: new Date().toISOString(),
+  runLabel: process.env.TABULA_RUN_LABEL ?? null,
   steps: [] as unknown[],
 };
 const steps = result.steps as unknown[];
@@ -106,13 +110,16 @@ async function tx(role: Role, to: Address, abi: typeof ledgerAbi, fn: string, ar
 async function setup() {
   log('\n[setup] members, KYC, agents, gas');
   if (!isLocal) {
+    // One full run burns under 0.001 HSK per role wallet (measured on a fork of HSK testnet).
+    const topUp = process.env.TABULA_GAS_TOPUP ?? '0.02';
+    const floor = parseEther(process.env.TABULA_GAS_MIN ?? '0.005');
     for (const r of ['OWNER_A', 'OWNER_B', 'OWNER_C', 'AGENT_A', 'AGENT_B', 'AGENT_C'] as Role[]) {
       const bal = await c.pub.getBalance({ address: addr(r) });
-      if (bal < parseEther('0.005')) {
+      if (bal < floor) {
         const w = c.wallet(keys.DEPLOYER);
-        const hash = await w.sendTransaction({ to: addr(r), value: parseEther('0.02'), chain });
+        const hash = await w.sendTransaction({ to: addr(r), value: parseEther(topUp), chain });
         await c.pub.waitForTransactionReceipt({ hash });
-        step('gas', { to: r, amount: '0.02', txHash: hash });
+        step('gas', { to: r, amount: topUp, txHash: hash });
       }
     }
   }
@@ -286,7 +293,9 @@ async function main() {
   result.links = { ledger: explorerAddress(chain, d.ledger) };
   const dir = join(repoRoot, 'demo', 'results');
   mkdirSync(dir, { recursive: true });
-  const file = join(dir, `${chain.id === 31337 ? 'local' : chain.id}-${result.startedAt!.toString().replace(/[:.]/g, '-')}.json`);
+  // TABULA_RUN_LABEL=fork marks a rehearsal on a local fork so it is never mistaken for testnet evidence
+  const label = process.env.TABULA_RUN_LABEL ? `-${process.env.TABULA_RUN_LABEL.replace(/[^a-z0-9]/gi, '')}` : '';
+  const file = join(dir, `${chain.id === 31337 ? 'local' : chain.id}${label}-${result.startedAt!.toString().replace(/[:.]/g, '-')}.json`);
   writeFileSync(file, JSON.stringify(result, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 2) + '\n');
   log(`\nresults: ${file}`);
   const deployerBal = await c.pub.getBalance({ address: addr('DEPLOYER') });
