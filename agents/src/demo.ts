@@ -165,11 +165,29 @@ async function freshCycle(needSeconds: bigint) {
   if (end - now < needSeconds) await waitUntil(end, 'start trading at the top of a fresh cycle');
 }
 
+// Terminal output is read on screen and in the demo video: short hashes, company names instead
+// of addresses, dollars instead of raw units, lines under 90 columns. The results file keeps
+// every full value.
+const sh = (h?: string) => (h ? `${h.slice(0, 6)}…${h.slice(-4)}` : '');
+const company = (role: Role) => COMPANIES.find((x) => x.owner === role)!.label.split(' (')[0];
+function nameOf(a: string): string {
+  for (const co of COMPANIES) if (addr(co.owner).toLowerCase() === a.toLowerCase()) return company(co.owner);
+  return sh(a);
+}
+function readable(err?: string): string {
+  const m = err?.match(/^(\w+)\((.*)\)$/);
+  if (!m) return (err ?? '').slice(0, 60);
+  const a = m[2].split(',').map((s) => s.trim()).map((s) => (/^0x[0-9a-fA-F]{40}$/.test(s) ? nameOf(s) : /^\d{6,}$/.test(s) ? fmt(BigInt(s)) : s));
+  if (m[1] === 'CreditLimitExceeded') return `over the limit: ${a[0]} would owe ${a[1]}, limit ${a[2]}`;
+  if (m[1] === 'MemberIsFrozen') return `${a[0]} is frozen for an overdue payment`;
+  return `${m[1]}(${a.join(', ')})`;
+}
+
 async function trade(buyer: Agent, seller: Agent, units: number, note = ''): Promise<PurchaseOutcome> {
   const out = await buyer.buy(seller.url, svc(seller), units);
-  const line = `${buyer.name} -> ${seller.name} ${svc(seller)} x${units} ${fmt(BigInt(out.amount))}`;
-  if (out.ok) log(`  ok      ${line}  tx ${out.txHash}`);
-  else log(`  REJECT  ${line}  ${out.error}  tx ${out.txHash}`);
+  const line = `${`${buyer.name} → ${seller.name}`.padEnd(32)} ${`${svc(seller)} x${units}`.padEnd(16)} ${fmt(BigInt(out.amount)).padStart(8)}`;
+  if (out.ok) log(`  ok  ${line}  ${sh(out.txHash)}`);
+  else log(`  NO  ${line}  ${sh(out.txHash)}\n      rejected on chain: ${readable(out.error)}`);
   step(out.ok ? 'charge' : 'rejected', { note, buyer: buyer.name, seller: seller.name, service: svc(seller), units, amount: out.amount, ok: out.ok, error: out.error, txHash: out.txHash });
   return out;
 }
@@ -178,7 +196,7 @@ async function settleCycle(gw: SettlementGateway, cycleId: bigint, payNow: (debt
   await waitUntil(await L.cycleEnd(cycleId), `cycle ${cycleId} ends`);
   await tx('DEPLOYER', d.ledger, ledgerAbi, 'closeCycle', [], `keeper closes cycle ${cycleId}`);
   const cy = await L.getCycle(cycleId);
-  log(`  cycle ${cycleId}: ${cy.charges} trades, gross ${fmt(cy.gross)} -> ${cy.legCount} settlement legs, net ${fmt(cy.netMoved)}`);
+  log(`  cycle ${cycleId} closed: ${cy.charges} purchase${Number(cy.charges) === 1 ? '' : 's'} (${fmt(cy.gross)}) netted into ${cy.legCount} payment${cy.legCount === 1 ? '' : 's'} (${fmt(cy.netMoved)})`);
   const legIds: bigint[] = [];
   for (let i = 0; i < cy.legCount; i++) legIds.push(BigInt(cy.firstLeg + i));
   const payments: Payment[] = [];
@@ -188,12 +206,12 @@ async function settleCycle(gw: SettlementGateway, cycleId: bigint, payNow: (debt
     const co = COMPANIES.find((x) => addr(x.owner) === leg.debtor)!;
     const cr = COMPANIES.find((x) => addr(x.owner) === leg.creditor)!;
     step('leg', { legId: id.toString(), debtor: co.label, creditor: cr.label, amount: leg.amount.toString(), due: leg.due.toString(), settlementAddress: box });
-    log(`  leg ${id}: ${co.label} owes ${cr.label} ${fmt(leg.amount)}, pay to ${box}`);
+    log(`  leg ${id}  ${company(co.owner)} → ${company(cr.owner)}  ${fmt(leg.amount)}  deposit address ${sh(box)}`);
     if (!payNow(leg.debtor)) continue;
     const p = await gw.pay(keys[co.owner], box, leg.amount, `tabula leg ${id}`);
     payments.push(p);
     step('payment', { legId: id.toString(), rail: p.rail, payer: co.label, payTo: box, amount: p.amount.toString(), status: p.status, reference: p.reference, txHash: p.txHash });
-    log(`    paid via ${p.rail}: ${p.status} ${p.txHash ?? p.reference}`);
+    log(`        paid via ${p.rail}: ${p.status}  ${p.txHash ? sh(p.txHash) : (p.reference ?? '').slice(0, 40)}`);
     await tx('DEPLOYER', d.ledger, ledgerAbi, 'collect', [id], `collect leg ${id} into ${cr.label}`);
   }
   return { cy, legIds, payments };
@@ -202,7 +220,7 @@ async function settleCycle(gw: SettlementGateway, cycleId: bigint, payNow: (debt
 // ---------------------------------------------------------------------- main
 
 async function main() {
-  log(`Tabula demo on ${chain.name} (${chain.id}), ledger ${d.ledger}, rail ${process.env.TABULA_RAIL ?? 'mock'}`);
+  log(`Tabula demo on ${chain.name} (${chain.id}), ledger ${sh(d.ledger)}, payment rail ${process.env.TABULA_RAIL ?? 'mock'}`);
   const rail = process.env.TABULA_RAIL ?? 'mock';
   let gw: SettlementGateway;
   if (rail === 'mock') {
@@ -250,9 +268,12 @@ async function main() {
     treasuryChange: COMPANIES.map((co, i) => ({ company: co.label, change: (treasuryAfter[i] - treasuryBefore[i]).toString() })),
   };
   result.summary = summary;
-  log(`\n  ${summary.trades} trades (${fmt(s1.cy.gross)}) -> ${summary.payments} payments (${fmt(s1.cy.netMoved)})`);
-  log(`  money parked in agent wallets: without credit ${fmt(prefund)} -> with Tabula $0.00`);
-  for (const t of summary.treasuryChange) log(`  ${t.company}: treasury ${fmt(BigInt(t.change))}`);
+  log(`\n  ${summary.trades} purchases → ${summary.payments} payments,  ${fmt(s1.cy.gross)} traded → ${fmt(s1.cy.netMoved)} moved`);
+  log(`  money the agents had to hold:  ${fmt(prefund)} paying per call → $0.00 on Tabula`);
+  for (const t of summary.treasuryChange) {
+    const ch = BigInt(t.change);
+    log(`  ${t.company}: treasury ${ch < 0n ? `paid ${fmt(-ch)}` : `received ${fmt(ch)}`}`);
+  }
   expect('cycle nets to two payments', summary.trades === 12 && summary.payments === 2, `${summary.trades} -> ${summary.payments}`);
   const legsPaid = await Promise.all(s1.legIds.map(async (id) => (await L.getLeg(id)).status === 2));
   expect('both legs verified settled on chain', legsPaid.length === 2 && legsPaid.every(Boolean), JSON.stringify(legsPaid));

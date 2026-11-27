@@ -91,7 +91,11 @@ comes from `node agents/scripts/evidence-table.mjs <results file>`.
   address, checks the returned EIP-712 authorization against the ledger leg (recipient, payer,
   token, chain, amount) before signing, then finalizes, submits and polls to `payment-finalized`.
 - `agents/src/gateway.ts` an offline rail that signs the same EIP-3009 authorization, for local runs.
-- `dashboard/` a static page that reads the ledger and the explorer directly.
+- `dashboard/` a static page that reads the ledger and the explorer directly. Write its config
+  with `TABULA_CHAIN=hsk-testnet node agents/scripts/dashboard-config.mjs`, serve the repository
+  root (for example `python -m http.server 8099`) and open `/dashboard/`. Ledger logs come from
+  the explorer API; the RPC fallback reads 2,000 blocks at a time (HSK testnet refuses
+  `eth_getLogs` ranges over 5,000 blocks).
 
 ## Layout
 
