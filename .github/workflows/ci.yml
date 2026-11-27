@@ -44,6 +44,12 @@ jobs:
           forge script contracts/script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
           cd agents && TABULA_CHAIN=local node src/demo.ts
 
+      - name: HSP rail end to end against a fake HSP MCP server
+        run: |
+          PORT=8546 HSP_PORT=4900 FAKE_HSP_FEE=0 bash agents/scripts/hsp-rail-local.sh
+          PORT=8547 HSP_PORT=4901 FAKE_HSP_FEE=50000 bash agents/scripts/hsp-rail-local.sh
+          PORT=8548 HSP_PORT=4902 FAKE_HSP_FEE=2000000 EXPECT=fail bash agents/scripts/hsp-rail-local.sh
+
       - name: MCP server smoke test
         working-directory: agents
         run: |

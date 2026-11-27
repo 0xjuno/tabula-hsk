@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { toHex, type Address, type Hex } from 'viem';
 import { loadDeployment, loadKeys, makeClients, pickChain } from '../src/chain.ts';
 import { send, tokenAbi } from '../src/ledger.ts';
+import { tokenDomain } from '../src/gateway.ts';
 
 const chain = pickChain();
 const c = makeClients(chain);
@@ -41,11 +42,13 @@ const tools: Record<string, (a: any) => Promise<any>> = {
     if (!o) throw new Error('unknown flow');
     const now = Math.floor(Date.now() / 1000);
     const latest = Number((await c.pub.getBlock()).timestamp);
-    const value = BigInt(Math.round(Number(o.usd) * 1e6)).toString();
+    // FAKE_HSP_FEE (raw token units) imitates gas_fee_advanced = false: the fee rides on top
+    const value = (BigInt(Math.round(Number(o.usd) * 1e6)) + BigInt(process.env.FAKE_HSP_FEE ?? '0')).toString();
     o.message = { from: a.payer, to: o.payTo, value, validAfter: String(latest - 60), validBefore: String(latest + 300), nonce: toHex(randomBytes(32)) };
+    const dom = await tokenDomain(c, d.token);
     return {
       eip712: {
-        domain: { name: 'Tabula Test USD', version: '1', chainId: String(chain.id), verifyingContract: d.token },
+        domain: { name: dom.name, version: dom.version, chainId: String(chain.id), verifyingContract: d.token },
         types: {
           EIP712Domain: [
             { name: 'name', type: 'string' },

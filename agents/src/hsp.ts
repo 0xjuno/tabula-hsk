@@ -199,6 +199,11 @@ export class HspGateway implements SettlementGateway {
     if (getAddress(e.message.to) !== getAddress(payTo)) problems.push(`authorization to ${e.message.to}`);
     if (getAddress(e.message.from) !== payer) problems.push(`authorization from ${e.message.from}`);
     if (BigInt(e.message.value) < amount) problems.push(`authorization value ${e.message.value} < leg ${amount}`);
+    // when HSP does not advance gas (gas_fee_advanced false) the network fee rides on top of the
+    // leg; the settlement box refunds any excess to the debtor, but cap it so a bad quote cannot
+    // pull a large amount out of the treasury. Default cap: 1 token (about $1).
+    const maxFee = BigInt(process.env.TABULA_HSP_MAX_FEE ?? (10n ** BigInt(t.decimals)).toString());
+    if (BigInt(e.message.value) > amount + maxFee) problems.push(`authorization value ${e.message.value} > leg ${amount} + fee cap ${maxFee}`);
     if (problems.length) throw new Error(`refusing to sign HSP payment: ${problems.join('; ')}`);
 
     await confirm([
