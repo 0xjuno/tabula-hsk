@@ -38,6 +38,7 @@ contract Deploy is Script {
         );
         vm.stopBroadcast();
 
+        vm.createDir("deployments", true);
         string memory j = "deploy";
         vm.serializeUint(j, "chainId", block.chainid);
         vm.serializeUint(j, "deployBlock", block.number);
