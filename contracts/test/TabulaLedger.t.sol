@@ -61,9 +61,9 @@ contract TabulaLedgerTest is Test {
         _kyc(ownerA, IKycSBT.KycLevel.PREMIUM); // 500
         _kyc(ownerB, IKycSBT.KycLevel.ADVANCED); // 250
         _kyc(ownerC, IKycSBT.KycLevel.BASIC); // 100
-        _member(ownerA, agentA);
-        _member(ownerB, agentB);
-        _member(ownerC, agentC);
+        _member(ownerA, kA);
+        _member(ownerB, kB);
+        _member(ownerC, kC);
     }
 
     // ------------------------------------------------------------ helpers
@@ -72,11 +72,22 @@ contract TabulaLedgerTest is Test {
         kyc.setKyc(who, "", lv, IKycSBT.KycStatus.APPROVED);
     }
 
-    function _member(address owner, address agent) internal {
+    function _member(address owner, uint256 agentKey) internal {
         vm.startPrank(owner);
         ledger.join();
-        ledger.authorizeAgent(agent);
+        _bind(owner, agentKey);
         vm.stopPrank();
+    }
+
+    function _bindingSig(address owner, uint256 agentKey) internal view returns (bytes memory) {
+        address agent = vm.addr(agentKey);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(agentKey, ledger.hashBinding(owner, agent, ledger.bindingNonce(agent)));
+        return abi.encodePacked(r, s, v);
+    }
+
+    /// caller must already be pranked as `owner`
+    function _bind(address owner, uint256 agentKey) internal {
+        ledger.authorizeAgent(vm.addr(agentKey), _bindingSig(owner, agentKey));
     }
 
     function _tab(address buyerAgent, address sellerAgent, uint256 amount)
@@ -167,11 +178,12 @@ contract TabulaLedgerTest is Test {
         address stranger = makeAddr("stranger");
         vm.prank(stranger);
         vm.expectRevert(abi.encodeWithSelector(TabulaLedger.NotMember.selector, stranger));
-        ledger.authorizeAgent(address(0x1234));
+        ledger.authorizeAgent(address(0x1234), "");
 
+        bytes memory sigA = _bindingSig(ownerB, kA);
         vm.prank(ownerB);
         vm.expectRevert(abi.encodeWithSelector(TabulaLedger.AgentTaken.selector, agentA));
-        ledger.authorizeAgent(agentA);
+        ledger.authorizeAgent(agentA, sigA);
 
         vm.prank(ownerB);
         vm.expectRevert(abi.encodeWithSelector(TabulaLedger.NotYourAgent.selector, agentA));
@@ -185,6 +197,34 @@ contract TabulaLedgerTest is Test {
         bytes memory sig = _sign(kA, t);
         vm.expectRevert(abi.encodeWithSelector(TabulaLedger.UnknownAgent.selector, agentA));
         ledger.recordCharge(t, sig);
+    }
+
+    function test_agentBinding_needsAgentConsent() public {
+        uint256 kNew = 0xBEEF;
+        address agentNew = vm.addr(kNew);
+        // a member cannot bind an agent without the agent's signature (front-running a
+        // competitor's registration to collect its sales is impossible)
+        bytes memory forged = _bindingSig(ownerB, kB); // wrong signer
+        vm.prank(ownerB);
+        vm.expectRevert(TabulaLedger.BadSignature.selector);
+        ledger.authorizeAgent(agentNew, forged);
+
+        // a signature for member A cannot be used by member B
+        bytes memory forA = _bindingSig(ownerA, kNew);
+        vm.prank(ownerB);
+        vm.expectRevert(TabulaLedger.BadSignature.selector);
+        ledger.authorizeAgent(agentNew, forA);
+
+        vm.prank(ownerA);
+        ledger.authorizeAgent(agentNew, forA);
+        assertEq(ledger.agentOf(agentNew), ownerA);
+
+        // after a revoke the old binding cannot be replayed (nonce moved on)
+        vm.prank(ownerA);
+        ledger.revokeAgent(agentNew);
+        vm.prank(ownerA);
+        vm.expectRevert(TabulaLedger.BadSignature.selector);
+        ledger.authorizeAgent(agentNew, forA);
     }
 
     function test_limitsByKycLevel() public {
@@ -238,8 +278,9 @@ contract TabulaLedgerTest is Test {
         ledger.recordCharge(e, esig);
 
         address agentA2 = vm.addr(0xA2);
+        bytes memory b2 = _bindingSig(ownerA, 0xA2);
         vm.prank(ownerA);
-        ledger.authorizeAgent(agentA2);
+        ledger.authorizeAgent(agentA2, b2);
         TabulaLedger.Tab memory s = _tab(agentA, agentA2, 5 * U);
         bytes memory ssig = _sign(kA, s);
         vm.expectRevert(abi.encodeWithSelector(TabulaLedger.SelfDealing.selector, ownerA));
@@ -297,8 +338,9 @@ contract TabulaLedgerTest is Test {
     function test_erc1271AgentWallet() public {
         uint256 k = 0x5AFE;
         Wallet1271 w = new Wallet1271(vm.addr(k));
+        (uint8 bv, bytes32 br, bytes32 bs) = vm.sign(k, ledger.hashBinding(ownerA, address(w), 0));
         vm.prank(ownerA);
-        ledger.authorizeAgent(address(w));
+        ledger.authorizeAgent(address(w), abi.encodePacked(br, bs, bv));
         TabulaLedger.Tab memory t = _tab(address(w), agentB, 3 * U);
         bytes memory sig = _sign(k, t);
         ledger.recordCharge(t, sig);
@@ -367,7 +409,7 @@ contract TabulaLedgerTest is Test {
             address o = address(uint160(0x10000 + i));
             uint256 k = 0x9000 + i;
             _kyc(o, IKycSBT.KycLevel.BASIC);
-            _member(o, vm.addr(k));
+            _member(o, k);
             TabulaLedger.Tab memory t = _tab(vm.addr(k), agentA, 1 * U);
             ledger.recordCharge(t, _sign(k, t));
         }

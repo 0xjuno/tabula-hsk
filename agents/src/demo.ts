@@ -22,7 +22,7 @@ import {
 } from './chain.ts';
 import { Agent, type PurchaseOutcome } from './agent.ts';
 import { MockGateway, type Payment, type SettlementGateway } from './gateway.ts';
-import { chainTime, fmt, kycAbi, LedgerView, ledgerAbi, send, tokenAbi, usd } from './ledger.ts';
+import { BINDING_TYPES, chainTime, fmt, kycAbi, LedgerView, ledgerAbi, send, tabDomain, tokenAbi, usd } from './ledger.ts';
 
 const chain = pickChain();
 const c = makeClients(chain);
@@ -126,8 +126,18 @@ async function setup() {
     }
     const m = await L.member(owner);
     if (!m.joined) await tx(co.owner, d.ledger, ledgerAbi, 'join', [], `${co.label} joins`);
-    if ((await L.agentOf(addr(co.agent))) !== owner)
-      await tx(co.owner, d.ledger, ledgerAbi, 'authorizeAgent', [addr(co.agent)], `${co.label} authorizes ${co.name}`);
+    if ((await L.agentOf(addr(co.agent))) !== owner) {
+      // the agent countersigns its binding to the company
+      const agentAcct = privateKeyToAccount(keys[co.agent]);
+      const nonce = await L.read<bigint>('bindingNonce', [agentAcct.address]);
+      const consent = await agentAcct.signTypedData({
+        domain: tabDomain(chain.id, d.ledger),
+        types: BINDING_TYPES,
+        primaryType: 'AgentBinding',
+        message: { member: owner, agent: agentAcct.address, nonce },
+      });
+      await tx(co.owner, d.ledger, ledgerAbi, 'authorizeAgent', [agentAcct.address, consent], `${co.label} binds ${co.name}`);
+    }
     if (d.tokenIsMock && (await L.tokenBalance(owner)) < usd(200 * scale)) {
       await tx(co.owner, d.token, tokenAbi, 'mint', [owner, usd(300 * scale)], `${co.label} treasury gets test dollars`);
     }

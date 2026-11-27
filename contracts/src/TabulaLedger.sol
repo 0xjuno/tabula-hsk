@@ -12,7 +12,8 @@ import {SettlementBox} from "./SettlementBox.sol";
 /// @notice A clearing ledger for agent to agent commerce.
 ///
 /// Members are companies that hold an approved HSK Chain KYC SBT. Each member authorizes
-/// the agents (signing keys or ERC-1271 wallets) that buy and sell on its behalf.
+/// the agents (signing keys or ERC-1271 wallets) that buy and sell on its behalf; the agent
+/// countersigns the binding.
 ///
 /// 1. Trade on credit: a buyer agent signs an EIP-712 Tab for a service; the seller submits
 ///    it. The ledger records a payable for the buyer's member and a receivable for the
@@ -90,6 +91,8 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
         "Tab(address buyerAgent,address sellerAgent,uint256 amount,bytes32 serviceRef,uint256 nonce,uint256 deadline)"
     );
 
+    bytes32 public constant BINDING_TYPEHASH = keccak256("AgentBinding(address member,address agent,uint256 nonce)");
+
     uint256 public constant MAX_PARTICIPANTS = 32;
     uint256 public constant HISTORY_BONUS_PCT = 10; // per on-time leg
     uint256 public constant HISTORY_BONUS_CAP = 10; // legs counted for the bonus
@@ -113,6 +116,7 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
     mapping(address member => Member) public members;
     mapping(address agent => address member) public agentOf;
     mapping(address agent => mapping(uint256 nonce => bool)) public nonceUsed;
+    mapping(address agent => uint256) public bindingNonce;
 
     mapping(uint64 cycleId => Cycle) internal _cycles;
     mapping(uint64 cycleId => address[]) internal _participants;
@@ -224,10 +228,16 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
         emit MemberJoined(msg.sender, level);
     }
 
-    function authorizeAgent(address agent) external {
+    /// @notice Bind an agent to the calling member. The agent must consent by signing an
+    /// EIP-712 AgentBinding (ECDSA or ERC-1271), so nobody can bind someone else's agent
+    /// and collect the receivables of its sales.
+    function authorizeAgent(address agent, bytes calldata agentSignature) external {
         if (!members[msg.sender].joined) revert NotMember(msg.sender);
         if (agent == address(0)) revert ZeroAddress();
         if (agentOf[agent] != address(0)) revert AgentTaken(agent);
+        bytes32 digest = hashBinding(msg.sender, agent, bindingNonce[agent]);
+        if (!SignatureChecker.isValidSignatureNow(agent, digest, agentSignature)) revert BadSignature();
+        bindingNonce[agent] += 1;
         agentOf[agent] = msg.sender;
         emit AgentAuthorized(msg.sender, agent);
     }
@@ -236,6 +246,10 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
         if (agentOf[agent] != msg.sender) revert NotYourAgent(agent);
         delete agentOf[agent];
         emit AgentRevoked(msg.sender, agent);
+    }
+
+    function hashBinding(address member, address agent, uint256 nonce) public view returns (bytes32) {
+        return _hashTypedDataV4(keccak256(abi.encode(BINDING_TYPEHASH, member, agent, nonce)));
     }
 
     function setPayout(address payout) external {

@@ -36,6 +36,14 @@ export const TAB_TYPES = {
   ],
 } as const;
 
+export const BINDING_TYPES = {
+  AgentBinding: [
+    { name: 'member', type: 'address' },
+    { name: 'agent', type: 'address' },
+    { name: 'nonce', type: 'uint256' },
+  ],
+} as const;
+
 export function tabDomain(chainId: number, ledger: Address) {
   return { name: 'Tabula', version: '1', chainId, verifyingContract: ledger } as const;
 }
