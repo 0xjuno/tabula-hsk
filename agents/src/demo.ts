@@ -46,6 +46,11 @@ const result: Record<string, unknown> = {
   steps: [] as unknown[],
 };
 const steps = result.steps as unknown[];
+const checks: { name: string; ok: boolean; detail: string }[] = [];
+const expect = (name: string, ok: boolean, detail: string) => {
+  checks.push({ name, ok, detail });
+  if (!ok) console.log(`  CHECK FAILED: ${name} (${detail})`);
+};
 const step = (kind: string, data: Record<string, unknown>) => {
   const entry: Record<string, unknown> = { kind, ...data };
   if (typeof entry.txHash === 'string') entry.explorer = explorerTx(chain, entry.txHash as Hex);
@@ -200,9 +205,13 @@ async function main() {
     log(`  ${co.label}: exposure ${fmt(await L.exposureOf(addr(co.owner)))} of ${fmt(await L.creditLimit(addr(co.owner)))}, agent wallet ${fmt(await L.tokenBalance(addr(co.agent)))}`);
   }
 
+  const accepted = steps.filter((s) => (s as { kind: string }).kind === 'charge').length;
+  expect('twelve purchases accepted on credit', accepted === 12, `${accepted}`);
+
   // ---- 2. over the limit: rejected on chain
   log('\n[2] compute-agent tries to buy past its limit');
-  await trade(C, B, 25, 'over limit: Company C is KYC BASIC');
+  const over = await trade(C, B, 25, 'over limit: Company C is KYC BASIC');
+  expect('over-limit purchase rejected on chain', !over.ok && !!over.error?.startsWith('CreditLimitExceeded'), over.error ?? 'accepted');
 
   // ---- 3. cycle closes, nets, two payments settle it
   log('\n[3] clearing: net and settle');
@@ -223,6 +232,10 @@ async function main() {
   log(`\n  ${summary.trades} trades (${fmt(s1.cy.gross)}) -> ${summary.payments} payments (${fmt(s1.cy.netMoved)})`);
   log(`  money parked in agent wallets: without credit ${fmt(prefund)} -> with Tabula $0.00`);
   for (const t of summary.treasuryChange) log(`  ${t.company}: treasury ${fmt(BigInt(t.change))}`);
+  expect('cycle nets to two payments', summary.trades === 12 && summary.payments === 2, `${summary.trades} -> ${summary.payments}`);
+  const legsPaid = await Promise.all(s1.legIds.map(async (id) => (await L.getLeg(id)).status === 2));
+  expect('both legs verified settled on chain', legsPaid.length === 2 && legsPaid.every(Boolean), JSON.stringify(legsPaid));
+  expect('agent wallets never held money', summary.agentWalletsHeld.every((v) => v === '0'), summary.agentWalletsHeld.join(','));
 
   if (process.env.TABULA_SKIP_OVERDUE !== '1') {
     // ---- 4. an agent that does not pay is frozen
@@ -237,7 +250,9 @@ async function main() {
     await tx('DEPLOYER', d.ledger, ledgerAbi, 'flagOverdue', [legC], `keeper flags leg ${legC} overdue`);
     const mC = await L.member(addr('OWNER_C'));
     log(`  Company C frozen: ${mC.frozen}, limit ${fmt(await L.creditLimit(addr('OWNER_C')))}`);
-    await trade(C, B, 1, 'frozen company: next purchase');
+    const frozenTry = await trade(C, B, 1, 'frozen company: next purchase');
+    expect('overdue company frozen', mC.frozen, '');
+    expect('frozen company purchase rejected on chain', !frozenTry.ok && !!frozenTry.error?.startsWith('MemberIsFrozen'), frozenTry.error ?? 'accepted');
 
     log('\n[5] Company C pays late, is unfrozen with a smaller line');
     const leg = await L.getLeg(legC);
@@ -247,7 +262,14 @@ async function main() {
     const after = await L.member(addr('OWNER_C'));
     log(`  Company C frozen: ${after.frozen}, late ${after.lateLegs}, flags ${after.overdueFlags}, new limit ${fmt(await L.creditLimit(addr('OWNER_C')))}`);
     result.overdue = { legId: legC.toString(), frozenAfterFlag: mC.frozen, frozenAfterPay: after.frozen, limitAfter: (await L.creditLimit(addr('OWNER_C'))).toString() };
+    expect('late payment unfreezes with a smaller line', !after.frozen && after.overdueFlags === 1 && after.lateLegs === 1, '');
   }
+
+  result.checks = checks;
+  const failed = checks.filter((k) => !k.ok);
+  log(`\nchecks: ${checks.length - failed.length}/${checks.length} passed`);
+  for (const k of failed) log(`  FAILED ${k.name}: ${k.detail}`);
+  if (failed.length) process.exitCode = 1;
 
   for (const a of agents) await a.close();
   result.finishedAt = new Date().toISOString();

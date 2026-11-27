@@ -1,0 +1,45 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+
+      - name: contract tests
+        run: forge test -vv
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: agents install
+        working-directory: agents
+        run: npm ci
+
+      - name: ABIs match the contracts
+        run: |
+          node agents/scripts/sync-abi.mjs
+          git diff --exit-code agents/abi
+
+      - name: type check
+        working-directory: agents
+        run: npx tsc --noEmit -p .
+
+      - name: end to end demo on a local chain
+        run: |
+          anvil --silent &
+          sleep 2
+          export DEPLOYER_KEY=$(cast wallet private-key --mnemonic "test test test test test test test test test test test junk" --mnemonic-index 0)
+          forge script contracts/script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
+          cd agents && TABULA_CHAIN=local node src/demo.ts
