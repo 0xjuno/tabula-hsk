@@ -1,0 +1,21 @@
+# secrets: never commit keys
+.env
+.env.*
+*.key
+keys/
+.keys/
+
+# foundry
+cache/
+out/
+broadcast/
+
+# node
+node_modules/
+dist/
+
+# local run output (testnet results and deployments are committed as evidence)
+agents/.state/
+*.log
+deployments/31337.json
+demo/results/local-*.json

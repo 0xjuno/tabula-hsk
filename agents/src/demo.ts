@@ -1,0 +1,267 @@
+// End-to-end demo: three agents trade on credit, the ledger nets the cycle, the net debtors
+// settle through the payment gateway, and the rules (limit, overdue freeze) reject trades on
+// chain. Writes every transaction to demo/results/<chain>-<time>.json.
+//
+//   TABULA_CHAIN=local|hsk-testnet   (default local, needs anvil + forge Deploy)
+//   TABULA_RAIL=mock|hsp             (default mock)
+//   TABULA_SCALE=1                   (price multiplier; 0.01 turns $1,000 into $10)
+//   TABULA_SKIP_OVERDUE=1            (stop after the first settlement)
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { formatEther, parseEther, type Address, type Hex } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+import {
+  explorerAddress,
+  explorerTx,
+  loadDeployment,
+  loadKeys,
+  makeClients,
+  pickChain,
+  repoRoot,
+  type Role,
+} from './chain.ts';
+import { Agent, type PurchaseOutcome } from './agent.ts';
+import { MockGateway, type Payment, type SettlementGateway } from './gateway.ts';
+import { chainTime, fmt, kycAbi, LedgerView, ledgerAbi, send, tokenAbi, usd } from './ledger.ts';
+
+const chain = pickChain();
+const c = makeClients(chain);
+const d = loadDeployment(chain);
+const keys = loadKeys(chain);
+const L = new LedgerView(c, d);
+const scale = Number(process.env.TABULA_SCALE ?? '1');
+const isLocal = chain.id === 31337;
+const addr = (r: Role) => privateKeyToAccount(keys[r]).address;
+
+const log = (s: string) => console.log(s);
+const result: Record<string, unknown> = {
+  chain: chain.name,
+  chainId: chain.id,
+  ledger: d.ledger,
+  token: d.token,
+  kycSbt: d.kycSbt,
+  tokenIsMock: d.tokenIsMock,
+  kycSbtIsMock: d.kycSbtIsMock,
+  startedAt: new Date().toISOString(),
+  steps: [] as unknown[],
+};
+const steps = result.steps as unknown[];
+const step = (kind: string, data: Record<string, unknown>) => {
+  const entry: Record<string, unknown> = { kind, ...data };
+  if (typeof entry.txHash === 'string') entry.explorer = explorerTx(chain, entry.txHash as Hex);
+  steps.push(entry);
+};
+
+// ----------------------------------------------------------------- the cast
+
+const COMPANIES = [
+  { owner: 'OWNER_A', agent: 'AGENT_A', name: 'research-agent', kyc: 3, label: 'Company A (KYC PREMIUM)' },
+  { owner: 'OWNER_B', agent: 'AGENT_B', name: 'translate-agent', kyc: 2, label: 'Company B (KYC ADVANCED)' },
+  { owner: 'OWNER_C', agent: 'AGENT_C', name: 'compute-agent', kyc: 1, label: 'Company C (KYC BASIC)' },
+] as const;
+
+const unit = 10 * scale; // dollars per unit
+const agents = [
+  new Agent('research-agent', keys.AGENT_A, [{ id: 'market-brief', title: 'Market brief', priceUsd: unit }], c, d),
+  new Agent('translate-agent', keys.AGENT_B, [{ id: 'translate', title: 'Translation', priceUsd: unit }], c, d),
+  new Agent('compute-agent', keys.AGENT_C, [{ id: 'gpu-minutes', title: 'GPU minutes', priceUsd: unit }], c, d),
+];
+const [A, B, C] = agents;
+const svc = (a: Agent) => a.services[0].id;
+
+// buyer, seller, units. Gross $1,000 at scale 1. Buyers pay A 370, B 360, C 270.
+const TWELVE: [Agent, Agent, number][] = [
+  [A, B, 12], [B, C, 13], [C, A, 8], [A, C, 9], [B, A, 7], [C, B, 6],
+  [A, B, 5], [B, C, 4], [C, A, 4], [A, C, 11], [B, A, 12], [C, B, 9],
+];
+
+// ------------------------------------------------------------------ helpers
+
+async function waitUntil(ts: bigint, why: string) {
+  const now = await chainTime(c);
+  if (now >= ts) return;
+  if (isLocal) {
+    await c.pub.request({ method: 'evm_setNextBlockTimestamp', params: [Number(ts)] } as never);
+    await c.pub.request({ method: 'evm_mine', params: [] } as never);
+    log(`  (local chain: jumped ${ts - now}s, ${why})`);
+    return;
+  }
+  log(`  waiting ${ts - now}s on chain time: ${why}`);
+  while ((await chainTime(c)) < ts) await new Promise((r) => setTimeout(r, 3000));
+}
+
+async function tx(role: Role, to: Address, abi: typeof ledgerAbi, fn: string, args: readonly unknown[], label: string) {
+  const r = await send(c, keys[role], to, abi, fn, args);
+  step('tx', { label, from: role, fn, txHash: r.hash, ok: r.ok, gasUsed: r.receipt.gasUsed.toString() });
+  return r;
+}
+
+// ------------------------------------------------------------------- phases
+
+async function setup() {
+  log('\n[setup] members, KYC, agents, gas');
+  if (!isLocal) {
+    for (const r of ['OWNER_A', 'OWNER_B', 'OWNER_C', 'AGENT_A', 'AGENT_B', 'AGENT_C'] as Role[]) {
+      const bal = await c.pub.getBalance({ address: addr(r) });
+      if (bal < parseEther('0.005')) {
+        const w = c.wallet(keys.DEPLOYER);
+        const hash = await w.sendTransaction({ to: addr(r), value: parseEther('0.02'), chain });
+        await c.pub.waitForTransactionReceipt({ hash });
+        step('gas', { to: r, amount: '0.02', txHash: hash });
+      }
+    }
+  }
+  for (const co of COMPANIES) {
+    const owner = addr(co.owner);
+    if (d.kycSbtIsMock) {
+      const info = (await c.pub.readContract({ address: d.kycSbt, abi: kycAbi, functionName: 'getKycInfo', args: [owner] })) as readonly [string, number, number, bigint];
+      if (info[1] !== co.kyc || info[2] !== 1) {
+        await tx('DEPLOYER', d.kycSbt, kycAbi, 'setKyc', [owner, '', co.kyc, 1], `mock KYC SBT: ${co.label}`);
+      }
+    }
+    const m = await L.member(owner);
+    if (!m.joined) await tx(co.owner, d.ledger, ledgerAbi, 'join', [], `${co.label} joins`);
+    if ((await L.agentOf(addr(co.agent))) !== owner)
+      await tx(co.owner, d.ledger, ledgerAbi, 'authorizeAgent', [addr(co.agent)], `${co.label} authorizes ${co.name}`);
+    if (d.tokenIsMock && (await L.tokenBalance(owner)) < usd(200 * scale)) {
+      await tx(co.owner, d.token, tokenAbi, 'mint', [owner, usd(300 * scale)], `${co.label} treasury gets test dollars`);
+    }
+  }
+  for (const co of COMPANIES) {
+    log(`  ${co.label}: limit ${fmt(await L.creditLimit(addr(co.owner)))}, ${co.name} wallet ${fmt(await L.tokenBalance(addr(co.agent)))}`);
+  }
+}
+
+async function freshCycle(needSeconds: bigint) {
+  const cur = await L.currentCycle();
+  const end = await L.cycleEnd(cur);
+  const now = await chainTime(c);
+  if (end - now < needSeconds) await waitUntil(end, 'start trading at the top of a fresh cycle');
+}
+
+async function trade(buyer: Agent, seller: Agent, units: number, note = ''): Promise<PurchaseOutcome> {
+  const out = await buyer.buy(seller.url, svc(seller), units);
+  const line = `${buyer.name} -> ${seller.name} ${svc(seller)} x${units} ${fmt(BigInt(out.amount))}`;
+  if (out.ok) log(`  ok      ${line}  tx ${out.txHash}`);
+  else log(`  REJECT  ${line}  ${out.error}  tx ${out.txHash}`);
+  step(out.ok ? 'charge' : 'rejected', { note, buyer: buyer.name, seller: seller.name, service: svc(seller), units, amount: out.amount, ok: out.ok, error: out.error, txHash: out.txHash });
+  return out;
+}
+
+async function settleCycle(gw: SettlementGateway, cycleId: bigint, payNow: (debtor: Address) => boolean) {
+  await waitUntil(await L.cycleEnd(cycleId), `cycle ${cycleId} ends`);
+  await tx('DEPLOYER', d.ledger, ledgerAbi, 'closeCycle', [], `keeper closes cycle ${cycleId}`);
+  const cy = await L.getCycle(cycleId);
+  log(`  cycle ${cycleId}: ${cy.charges} trades, gross ${fmt(cy.gross)} -> ${cy.legCount} settlement legs, net ${fmt(cy.netMoved)}`);
+  const legIds: bigint[] = [];
+  for (let i = 0; i < cy.legCount; i++) legIds.push(BigInt(cy.firstLeg + i));
+  const payments: Payment[] = [];
+  for (const id of legIds) {
+    const leg = await L.getLeg(id);
+    const box = await L.settlementAddress(id);
+    const co = COMPANIES.find((x) => addr(x.owner) === leg.debtor)!;
+    const cr = COMPANIES.find((x) => addr(x.owner) === leg.creditor)!;
+    step('leg', { legId: id.toString(), debtor: co.label, creditor: cr.label, amount: leg.amount.toString(), due: leg.due.toString(), settlementAddress: box });
+    log(`  leg ${id}: ${co.label} owes ${cr.label} ${fmt(leg.amount)}, pay to ${box}`);
+    if (!payNow(leg.debtor)) continue;
+    const p = await gw.pay(keys[co.owner], box, leg.amount, `tabula leg ${id}`);
+    payments.push(p);
+    step('payment', { legId: id.toString(), rail: p.rail, payer: co.label, payTo: box, amount: p.amount.toString(), status: p.status, reference: p.reference, txHash: p.txHash });
+    log(`    paid via ${p.rail}: ${p.status} ${p.txHash ?? p.reference}`);
+    await tx('DEPLOYER', d.ledger, ledgerAbi, 'collect', [id], `collect leg ${id} into ${cr.label}`);
+  }
+  return { cy, legIds, payments };
+}
+
+// ---------------------------------------------------------------------- main
+
+async function main() {
+  log(`Tabula demo on ${chain.name} (${chain.id}), ledger ${d.ledger}, rail ${process.env.TABULA_RAIL ?? 'mock'}`);
+  const rail = process.env.TABULA_RAIL ?? 'mock';
+  let gw: SettlementGateway;
+  if (rail === 'mock') {
+    gw = new MockGateway(c, d, keys.DEPLOYER);
+  } else {
+    const { HspGateway } = await import('./hsp.ts');
+    gw = await HspGateway.connect(c, d);
+  }
+
+  await setup();
+  let port = 4801;
+  for (const a of agents) await a.listen(port++);
+
+  // ---- 1. twelve trades on credit inside one cycle
+  log('\n[1] twelve purchases on credit');
+  await freshCycle(isLocal ? 60n : 90n);
+  const cycle1 = await L.currentCycle();
+  const treasuryBefore = await Promise.all(COMPANIES.map((co) => L.tokenBalance(addr(co.owner))));
+  for (const [b, s, u] of TWELVE) await trade(b, s, u);
+  for (const co of COMPANIES) {
+    log(`  ${co.label}: exposure ${fmt(await L.exposureOf(addr(co.owner)))} of ${fmt(await L.creditLimit(addr(co.owner)))}, agent wallet ${fmt(await L.tokenBalance(addr(co.agent)))}`);
+  }
+
+  // ---- 2. over the limit: rejected on chain
+  log('\n[2] compute-agent tries to buy past its limit');
+  await trade(C, B, 25, 'over limit: Company C is KYC BASIC');
+
+  // ---- 3. cycle closes, nets, two payments settle it
+  log('\n[3] clearing: net and settle');
+  const s1 = await settleCycle(gw, cycle1, () => true);
+  const treasuryAfter = await Promise.all(COMPANIES.map((co) => L.tokenBalance(addr(co.owner))));
+  const prefund = TWELVE.reduce((acc, [, , u]) => acc + usd(u * unit), 0n);
+  const summary = {
+    trades: Number(s1.cy.charges),
+    grossVolume: s1.cy.gross.toString(),
+    payments: s1.payments.length,
+    netMoved: s1.cy.netMoved.toString(),
+    prefundWithoutCredit: prefund.toString(),
+    prefundWithTabula: '0',
+    agentWalletsHeld: (await Promise.all(COMPANIES.map((co) => L.tokenBalance(addr(co.agent))))).map(String),
+    treasuryChange: COMPANIES.map((co, i) => ({ company: co.label, change: (treasuryAfter[i] - treasuryBefore[i]).toString() })),
+  };
+  result.summary = summary;
+  log(`\n  ${summary.trades} trades (${fmt(s1.cy.gross)}) -> ${summary.payments} payments (${fmt(s1.cy.netMoved)})`);
+  log(`  money parked in agent wallets: without credit ${fmt(prefund)} -> with Tabula $0.00`);
+  for (const t of summary.treasuryChange) log(`  ${t.company}: treasury ${fmt(BigInt(t.change))}`);
+
+  if (process.env.TABULA_SKIP_OVERDUE !== '1') {
+    // ---- 4. an agent that does not pay is frozen
+    log('\n[4] overdue: compute-agent buys, its company does not settle');
+    await freshCycle(isLocal ? 30n : 45n);
+    const cycle2 = await L.currentCycle();
+    await trade(C, A, 8, 'Company C buys on credit');
+    const s2 = await settleCycle(gw, cycle2, () => false);
+    const legC = s2.legIds[0];
+    const due = (await L.getLeg(legC)).due;
+    await waitUntil(due + 1n, `leg ${legC} due time passes`);
+    await tx('DEPLOYER', d.ledger, ledgerAbi, 'flagOverdue', [legC], `keeper flags leg ${legC} overdue`);
+    const mC = await L.member(addr('OWNER_C'));
+    log(`  Company C frozen: ${mC.frozen}, limit ${fmt(await L.creditLimit(addr('OWNER_C')))}`);
+    await trade(C, B, 1, 'frozen company: next purchase');
+
+    log('\n[5] Company C pays late, is unfrozen with a smaller line');
+    const leg = await L.getLeg(legC);
+    const p = await gw.pay(keys.OWNER_C, await L.settlementAddress(legC), leg.amount, `tabula leg ${legC} late`);
+    step('payment', { legId: legC.toString(), rail: p.rail, payer: 'Company C', amount: p.amount.toString(), status: p.status, reference: p.reference, txHash: p.txHash, late: true });
+    await tx('DEPLOYER', d.ledger, ledgerAbi, 'collect', [legC], `collect late leg ${legC}`);
+    const after = await L.member(addr('OWNER_C'));
+    log(`  Company C frozen: ${after.frozen}, late ${after.lateLegs}, flags ${after.overdueFlags}, new limit ${fmt(await L.creditLimit(addr('OWNER_C')))}`);
+    result.overdue = { legId: legC.toString(), frozenAfterFlag: mC.frozen, frozenAfterPay: after.frozen, limitAfter: (await L.creditLimit(addr('OWNER_C'))).toString() };
+  }
+
+  for (const a of agents) await a.close();
+  result.finishedAt = new Date().toISOString();
+  result.links = { ledger: explorerAddress(chain, d.ledger) };
+  const dir = join(repoRoot, 'demo', 'results');
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, `${chain.id === 31337 ? 'local' : chain.id}-${result.startedAt!.toString().replace(/[:.]/g, '-')}.json`);
+  writeFileSync(file, JSON.stringify(result, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 2) + '\n');
+  log(`\nresults: ${file}`);
+  const deployerBal = await c.pub.getBalance({ address: addr('DEPLOYER') });
+  log(`deployer gas balance left: ${formatEther(deployerBal)}`);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

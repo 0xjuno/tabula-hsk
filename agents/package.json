@@ -1,0 +1,23 @@
+{
+  "name": "tabula-agents",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Three demo agents that trade services on credit through the Tabula ledger, plus the clearing keeper and the settlement payer.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "abi": "node scripts/sync-abi.mjs",
+    "demo": "node src/demo.ts",
+    "check": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "viem": "2.21.54"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.2",
+    "typescript": "5.7.2"
+  }
+}
