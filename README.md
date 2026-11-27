@@ -43,6 +43,42 @@ and A2A Settlement). Built from scratch during the hackathon; the first commit i
 There is no admin key and no upgrade path. Exact rules: [docs/rules.md](docs/rules.md).
 What can go wrong and what bounds it: [docs/threat-model.md](docs/threat-model.md).
 
+## Live on HSK Chain testnet
+
+Run of 2026-11-27 (results file `demo/results/133-2026-11-27T02-37-10-813Z.json`, 8 of 8
+self-checks passed, 42 transactions of which 2 revert on purpose). All contracts are
+verified on Blockscout, and the explorer decodes the two rejections into
+`CreditLimitExceeded(member, exposure, limit)` and `MemberIsFrozen(member)`.
+
+| Contract | Address |
+| --- | --- |
+| TabulaLedger | [0x3B17B42e05e0885A8EEf3C838c69781DEd8d18CD](https://testnet-explorer.hskchain.net/address/0x3B17B42e05e0885A8EEf3C838c69781DEd8d18CD) |
+| KYC SBT stand-in (same read interface as the official KYC SBT) | [0x5943376fdAe546fC48b85fA32327Bd04aB016Db2](https://testnet-explorer.hskchain.net/address/0x5943376fdAe546fC48b85fA32327Bd04aB016Db2) |
+| Settlement token stand-in (EIP-3009) | [0x23A1c6a0e09C7fdc8330D965Da8E4531a529dDF7](https://testnet-explorer.hskchain.net/address/0x23A1c6a0e09C7fdc8330D965Da8E4531a529dDF7) |
+| Settlement legs 0, 1, 2 (CREATE2 deposit addresses) | [0x545ddFA7](https://testnet-explorer.hskchain.net/address/0x545ddFA77E74e41616fD0C0ACe9d723Dab775e59), [0xe7D9E240](https://testnet-explorer.hskchain.net/address/0xe7D9E24075603aa96c266a91730e4822D6c74bbE), [0x892B4202](https://testnet-explorer.hskchain.net/address/0x892B42023A12B32D28b035ED315eae515E8F42b5) |
+
+| Step | Transaction |
+| --- | --- |
+| 12 purchases on credit ($1,000), no money moves | [1](https://testnet-explorer.hskchain.net/tx/0x3b4d80add84c4750d23a9d9eb8815d729f5d62f7f774755039d0c300e13da0c1) [2](https://testnet-explorer.hskchain.net/tx/0x9772ec98315c37bbb19d81dd7957dd60294189f14517280a97fb6cc5e1937472) [3](https://testnet-explorer.hskchain.net/tx/0x22874eb3d87771ecc83bd423934332a1a3a9608221e3b5a9c4b0dfc28440ad7b) [4](https://testnet-explorer.hskchain.net/tx/0x60ddd2d10d36bba7598903174377759192be6f0d95227f29d1ab954ee5d99f0b) [5](https://testnet-explorer.hskchain.net/tx/0x77628527fd42120b5494e37819a9ae3b3d74bcf855d508cda1dd455ae4e0f546) [6](https://testnet-explorer.hskchain.net/tx/0x13943ba5034adb4dc890d95d839555d97226b3dc282f43a0041ea976fe9d5258) [7](https://testnet-explorer.hskchain.net/tx/0x9bc7728eb16c236ba8ffb33d53378ee23ed87fc6eef955bc357f9aefe7550a70) [8](https://testnet-explorer.hskchain.net/tx/0x185e52f336ad534a32f55d27c5a3f01ec8b216d38b449fc8653664a3a3093920) [9](https://testnet-explorer.hskchain.net/tx/0x8943251fb8f04e641cffe9fd45f4e0f4dd1d626f601ad7041234d4a419a4c482) [10](https://testnet-explorer.hskchain.net/tx/0x2aab0f6986204b2eb4ca9fa2ffe5fe0b2ca85b8134ef04eee28f06bf809628cb) [11](https://testnet-explorer.hskchain.net/tx/0xbd007d9176b02673f5c84510ff64b33e2dd306df4d7dc315e111c29714cefc99) [12](https://testnet-explorer.hskchain.net/tx/0x40d684eab0742ce3d5b24b50c394d9d191e90073fb2d1f919239ce7fff5d1966) |
+| Over-limit purchase by a KYC BASIC company, rejected (`CreditLimitExceeded`) | [0x87e7fdcd](https://testnet-explorer.hskchain.net/tx/0x87e7fdcd88a7faed8a86c8b0d49cd5ace8f4d625b9be023bc4d6ad002f198168) |
+| Cycle closed: 12 purchases netted into 2 legs ($100) | [0x69e6a298](https://testnet-explorer.hskchain.net/tx/0x69e6a2984d949c10a56d844e00bc0ac31944b0818406601e366dafa1b96751b2) |
+| Leg 0: Company A pays $60 into the leg's deposit address | [0xf8400153](https://testnet-explorer.hskchain.net/tx/0xf8400153721074fd8b688053129ff561149809a719f422bf05a1c4a624f2778f) |
+| Leg 0 verified by balance and forwarded to Company C | [0x505514f0](https://testnet-explorer.hskchain.net/tx/0x505514f0285109eaf9b6a6fab86a122b1d6d7c25b05a3bbacf81003c784baecf) |
+| Leg 1: Company B pays $40 | [0x97c57e5f](https://testnet-explorer.hskchain.net/tx/0x97c57e5f0711b12818ab646fc497e8c4fc778b9bb78e6e4e4988f44daf7edc29) |
+| Leg 1 verified and forwarded | [0x110f349f](https://testnet-explorer.hskchain.net/tx/0x110f349fab01f5a150461b75e758c98e41ae18c0dc82187fed45377df0b9664d) |
+| Company C buys on credit, its leg is not paid by the due time | [0xf849b98b](https://testnet-explorer.hskchain.net/tx/0xf849b98bfe3a60184e09f097f0dc7462e4dd80152317f3e20f5dfbb867d0d297), [close](https://testnet-explorer.hskchain.net/tx/0xc11054c0029470b86820c519d7833abd2b70cab4dfe6b7aee7ab26cf158c4c47) |
+| Leg 2 flagged overdue: Company C frozen | [0x5f16c5af](https://testnet-explorer.hskchain.net/tx/0x5f16c5af57572a7d1d540c879bd126d6e6afe413e38d0e99d75b85f971816776) |
+| Frozen company's next purchase rejected (`MemberIsFrozen`) | [0x428724e4](https://testnet-explorer.hskchain.net/tx/0x428724e4e646349ef26b77374b58e138325257c20a9855060a6b56ba206bacb0) |
+| Late payment and collection: unfrozen, limit cut from $100 to $37.50 | [pay](https://testnet-explorer.hskchain.net/tx/0x9210bf716f71664c8cb340e2716918f746c15fdafb4d4479817656239111749b), [collect](https://testnet-explorer.hskchain.net/tx/0x03166a80aa948bf6f7167bea1f379027d251636d5e104350649366bc989baa30) |
+
+In this run the payments use the offline rail: the payer signs the same EIP-3009
+`TransferWithAuthorization` that HSP asks a USDC payer to sign. The HSP rail (`agents/src/hsp.ts`)
+replaces it once HSP QA access is granted. The full flow also passes on a fork of HSK testnet
+settling in the HSP test USDC itself (see below).
+
+Contracts are verified with `node agents/scripts/verify-blockscout.mjs`, and the table above
+comes from `node agents/scripts/evidence-table.mjs <results file>`.
+
 ## Agents
 
 - `agents/src/agent.ts` an agent sells over HTTP (`/quote`, `/purchase`) and buys from other
@@ -80,6 +116,33 @@ The demo asserts its own outcome (8 checks): twelve purchases accepted, an over-
 purchase rejected on chain, the cycle netted to two payments, both legs verified settled,
 agent wallets at $0, an overdue company frozen and its next purchase rejected, and the
 freeze lifted after a late payment with a smaller line.
+
+## Rehearse on a fork of HSK testnet
+
+The same demo runs against real HSK testnet state, settling in the HSP test USDC
+(`0x8FE3cB719Ee4410E236Cd6b72ab1fCDC06eF53c6`, Circle FiatToken v2.2 with EIP-3009), without
+any faucet tokens. The fork is local; nothing is sent to the public chain.
+
+```
+anvil --fork-url https://testnet.hsk.xyz --port 8577 --block-time 1 &
+RPC=http://127.0.0.1:8577 USDC=0x8FE3cB719Ee4410E236Cd6b72ab1fCDC06eF53c6
+DEPLOYER_KEY=$(cast wallet private-key --mnemonic "test test test test test test test test test test test junk" --mnemonic-index 0) \
+  SETTLEMENT_TOKEN=$USDC DEPLOY_OUT=deployments/133-usdc-fork.json \
+  forge script contracts/script/Deploy.s.sol --rpc-url $RPC --broadcast
+# fork only: borrow an existing USDC holder (any address from the explorer's holder list)
+HOLDER=0xaF96A09E265f4C04B018F99E86D0D62A5b518755
+cast rpc anvil_setBalance $HOLDER 0x8AC7230489E80000 --rpc-url $RPC
+cast rpc anvil_impersonateAccount $HOLDER --rpc-url $RPC
+for T in 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC 0x90F79bf6EB2c4f870365E785982E1f101E93b906; do
+  cast send --unlocked --from $HOLDER $USDC "transfer(address,uint256)" $T 300000000 --rpc-url $RPC
+done
+cd agents && TABULA_CHAIN=hsk-testnet TABULA_RPC=$RPC TABULA_KEYS=anvil \
+  TABULA_DEPLOYMENT=../deployments/133-usdc-fork.json TABULA_RUN_LABEL=fork npm run demo
+```
+
+The three addresses are the company treasuries (anvil dev accounts 1 to 3). The run takes
+about seven minutes because it waits for real cycle and due times; results land in
+`demo/results/133-fork-*.json` (git-ignored, not evidence).
 
 MCP agent against the local sellers:
 

@@ -9,6 +9,9 @@ evm_version = "cancun"
 optimizer = true
 optimizer_runs = 200
 via_ir = false
+# no IPFS metadata hash in the bytecode: the explorer can then match the source exactly even
+# when it is submitted without comments (HSK testnet Blockscout rejects requests over ~100 KB)
+bytecode_hash = "none"
 remappings = ["@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/"]
 fs_permissions = [{ access = "read-write", path = "./deployments" }]
 

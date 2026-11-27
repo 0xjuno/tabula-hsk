@@ -18,14 +18,18 @@ const NETS = {
     explorerApi: 'https://testnet-explorer.hskchain.net/api/v2',
   },
 };
-const net = NETS[chain];
-if (!net) throw new Error(`unknown chain ${chain}`);
+const base = NETS[chain];
+if (!base) throw new Error(`unknown chain ${chain}`);
+// TABULA_RPC points at a local fork: read from it, and drop explorer links (its txs are not public)
+const net = process.env.TABULA_RPC
+  ? { chainId: base.chainId, chainName: `${base.chainName} (local fork)`, rpc: process.env.TABULA_RPC }
+  : base;
 const depFile = process.env.TABULA_DEPLOYMENT ?? join(root, 'deployments', `${net.chainId}.json`);
 const dep = JSON.parse(readFileSync(depFile, 'utf8'));
 
 const roles = ['DEPLOYER', 'OWNER_A', 'OWNER_B', 'OWNER_C', 'AGENT_A', 'AGENT_B', 'AGENT_C'];
 let addrs;
-if (chain === 'local') {
+if (chain === 'local' || process.env.TABULA_KEYS === 'anvil') {
   const m = 'test test test test test test test test test test test junk';
   addrs = Object.fromEntries(roles.map((r, i) => [r, mnemonicToAccount(m, { addressIndex: i }).address]));
 } else {

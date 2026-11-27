@@ -148,6 +148,10 @@ async function setup() {
     if (d.tokenIsMock && (await L.tokenBalance(owner)) < usd(200 * scale)) {
       await tx(co.owner, d.token, tokenAbi, 'mint', [owner, usd(300 * scale)], `${co.label} treasury gets test dollars`);
     }
+    if (!d.tokenIsMock && (await L.tokenBalance(owner)) < usd(100 * scale)) {
+      // real settlement token (HSP test USDC): cannot be minted, the treasury must hold it already
+      throw new Error(`${co.label} treasury ${owner} holds ${fmt(await L.tokenBalance(owner))}; needs ${fmt(usd(100 * scale))} of ${d.token}`);
+    }
   }
   for (const co of COMPANIES) {
     log(`  ${co.label}: limit ${fmt(await L.creditLimit(addr(co.owner)))}, ${co.name} wallet ${fmt(await L.tokenBalance(addr(co.agent)))}`);

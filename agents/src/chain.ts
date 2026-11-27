@@ -91,7 +91,8 @@ export const ROLES = ['DEPLOYER', 'OWNER_A', 'OWNER_B', 'OWNER_C', 'AGENT_A', 'A
 export type Role = (typeof ROLES)[number];
 
 export function loadKeys(chain: Chain): Record<Role, Hex> {
-  if (chain.id === localChain.id) {
+  // TABULA_KEYS=anvil uses the same public dev accounts on a local fork of a public chain
+  if (chain.id === localChain.id || process.env.TABULA_KEYS === 'anvil') {
     return Object.fromEntries(
       ROLES.map((r, i) => [r, toHex(mnemonicToAccount(ANVIL_MNEMONIC, { addressIndex: i }).getHdKey().privateKey!)]),
     ) as Record<Role, Hex>;
