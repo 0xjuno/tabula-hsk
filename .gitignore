@@ -19,3 +19,4 @@ agents/.state/
 *.log
 deployments/31337.json
 demo/results/local-*.json
+dashboard/config.json
