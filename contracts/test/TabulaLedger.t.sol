@@ -52,7 +52,7 @@ contract TabulaLedgerTest is Test {
         kyc = new MockKycSBT();
         usd = new MockUSDC();
         ledger = new TabulaLedger(
-            IERC20(address(usd)), IKycSBT(address(kyc)), CYCLE, WINDOW, [uint256(100 * U), 250 * U, 500 * U, 1000 * U]
+            IERC20(address(usd)), IKycSBT(address(kyc)), CYCLE, WINDOW, [uint256(100 * U), 250 * U, 500 * U, 1000 * U], address(this)
         );
         agentA = vm.addr(kA);
         agentB = vm.addr(kB);
@@ -608,6 +608,56 @@ contract TabulaLedgerTest is Test {
         assertEq(ledger.creditLimit(ownerC), 0);
     }
 
+    // ------------------------------------------------- payments on another chain
+
+    function test_externalPayment_attestorOnlyOtherChainOnce() public {
+        _demoTwelve();
+        _endCycle();
+        ledger.closeCycle();
+        uint256 other = 84532; // a payment that settled on another chain
+        bytes32 txh = keccak256("hsp-transfer-0");
+
+        vm.prank(makeAddr("anyone"));
+        vm.expectRevert(TabulaLedger.NotAttestor.selector);
+        ledger.attestExternalPayment(0, 60 * U, other, txh, bytes32("pr_1"));
+
+        vm.expectRevert(TabulaLedger.SameChainUseCollect.selector);
+        ledger.attestExternalPayment(0, 60 * U, block.chainid, txh, bytes32("pr_1"));
+
+        ledger.attestExternalPayment(0, 60 * U, other, txh, bytes32("pr_1"));
+        assertEq(uint8(ledger.getLeg(0).status), uint8(TabulaLedger.LegStatus.Paid));
+        assertEq(ledger.exposureOf(ownerA), 0);
+        assertEq(ledger.creditLimit(ownerA), 550 * U); // counted on time
+
+        vm.expectRevert(abi.encodeWithSelector(TabulaLedger.PaymentAlreadyBooked.selector, txh));
+        ledger.attestExternalPayment(1, 40 * U, other, txh, bytes32("pr_2"));
+
+        vm.expectRevert(abi.encodeWithSelector(TabulaLedger.LegNotOpen.selector, 0));
+        ledger.attestExternalPayment(0, 1 * U, other, keccak256("again"), bytes32("pr_3"));
+    }
+
+    function test_externalPayment_curesOverdue() public {
+        _charge(agentA, agentB, 30 * U);
+        _endCycle();
+        ledger.closeCycle();
+        vm.warp(ledger.getLeg(0).due + 1);
+        ledger.flagOverdue(0);
+        (, bool frozen,,,,,,) = ledger.members(ownerA);
+        assertTrue(frozen);
+        ledger.attestExternalPayment(0, 30 * U, 84532, keccak256("late"), bytes32("pr_9"));
+        (, bool frozenAfter,,, uint32 late,,,) = ledger.members(ownerA);
+        assertFalse(frozenAfter);
+        assertEq(late, 1);
+    }
+
+    function test_externalPayment_disabledWithoutAttestor() public {
+        TabulaLedger l2 = new TabulaLedger(
+            IERC20(address(usd)), IKycSBT(address(kyc)), CYCLE, WINDOW, [uint256(1), 2, 3, 4], address(0)
+        );
+        vm.expectRevert(TabulaLedger.NotAttestor.selector);
+        l2.attestExternalPayment(0, 1, 84532, bytes32(0), bytes32(0));
+    }
+
     // ------------------------------------------------------------------- fuzz
 
     /// Netting invariants for random trades among three members:
@@ -655,10 +705,10 @@ contract TabulaLedgerTest is Test {
 
     function test_constructorRejectsBadConfig() public {
         vm.expectRevert(TabulaLedger.BadConfig.selector);
-        new TabulaLedger(IERC20(address(usd)), IKycSBT(address(kyc)), 0, WINDOW, [uint256(1), 2, 3, 4]);
+        new TabulaLedger(IERC20(address(usd)), IKycSBT(address(kyc)), 0, WINDOW, [uint256(1), 2, 3, 4], address(0));
         vm.expectRevert(TabulaLedger.BadConfig.selector);
-        new TabulaLedger(IERC20(address(usd)), IKycSBT(address(kyc)), CYCLE, WINDOW, [uint256(5), 2, 3, 4]);
+        new TabulaLedger(IERC20(address(usd)), IKycSBT(address(kyc)), CYCLE, WINDOW, [uint256(5), 2, 3, 4], address(0));
         vm.expectRevert(TabulaLedger.ZeroAddress.selector);
-        new TabulaLedger(IERC20(address(0)), IKycSBT(address(kyc)), CYCLE, WINDOW, [uint256(1), 2, 3, 4]);
+        new TabulaLedger(IERC20(address(0)), IKycSBT(address(kyc)), CYCLE, WINDOW, [uint256(1), 2, 3, 4], address(0));
     }
 }

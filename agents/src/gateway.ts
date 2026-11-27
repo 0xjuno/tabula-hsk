@@ -23,6 +23,9 @@ export type Payment = {
 
 export interface SettlementGateway {
   readonly rail: Payment['rail'];
+  /** Set when the rail settles on a different chain than the ledger. The payment then goes
+   * straight to the creditor's payout address and the ledger attestor books it. */
+  readonly externalChainId?: number;
   pay(payerKey: Hex, payTo: Address, amount: bigint, memo: string): Promise<Payment>;
 }
 

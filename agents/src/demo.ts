@@ -8,7 +8,7 @@
 //   TABULA_SKIP_OVERDUE=1            (stop after the first settlement)
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { formatEther, parseEther, type Address, type Hex } from 'viem';
+import { formatEther, keccak256, parseEther, stringToHex, type Address, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import {
   explorerAddress,
@@ -179,13 +179,32 @@ async function settleCycle(gw: SettlementGateway, cycleId: bigint, payNow: (debt
     step('leg', { legId: id.toString(), debtor: co.label, creditor: cr.label, amount: leg.amount.toString(), due: leg.due.toString(), settlementAddress: box });
     log(`  leg ${id}: ${co.label} owes ${cr.label} ${fmt(leg.amount)}, pay to ${box}`);
     if (!payNow(leg.debtor)) continue;
-    const p = await gw.pay(keys[co.owner], box, leg.amount, `tabula leg ${id}`);
-    payments.push(p);
-    step('payment', { legId: id.toString(), rail: p.rail, payer: co.label, payTo: box, amount: p.amount.toString(), status: p.status, reference: p.reference, txHash: p.txHash });
-    log(`    paid via ${p.rail}: ${p.status} ${p.txHash ?? p.reference}`);
-    await tx('DEPLOYER', d.ledger, ledgerAbi, 'collect', [id], `collect leg ${id} into ${cr.label}`);
+    payments.push(await settleLeg(gw, id, false));
   }
   return { cy, legIds, payments };
+}
+
+/** Pay a leg from the debtor company's treasury and book it on the ledger. */
+async function settleLeg(gw: SettlementGateway, id: bigint, late: boolean): Promise<Payment> {
+  const leg = await L.getLeg(id);
+  const co = COMPANIES.find((x) => addr(x.owner) === leg.debtor)!;
+  const cr = COMPANIES.find((x) => addr(x.owner) === leg.creditor)!;
+  const due = leg.amount - leg.paid;
+  // same chain: pay the leg's deposit address and let the ledger read the balance;
+  // external rail: pay the creditor directly on the payment chain, the attestor books it
+  const payTo = gw.externalChainId === undefined ? await L.settlementAddress(id) : (await L.member(leg.creditor)).payout;
+  const p = await gw.pay(keys[co.owner], payTo, due, `tabula leg ${id}`);
+  step('payment', { legId: id.toString(), rail: p.rail, payer: co.label, payTo, amount: p.amount.toString(), status: p.status, reference: p.reference, txHash: p.txHash, late, paymentChainId: gw.externalChainId ?? chain.id });
+  log(`    paid via ${p.rail}${gw.externalChainId ? ` on chain ${gw.externalChainId}` : ''}: ${p.status} ${p.txHash ?? p.reference}`);
+  if (p.status !== 'payment-finalized' && p.status !== 'payment-safe') throw new Error(`leg ${id} payment not final: ${p.status}`);
+  if (gw.externalChainId === undefined) {
+    await tx('DEPLOYER', d.ledger, ledgerAbi, 'collect', [id], `collect leg ${id} into ${cr.label}`);
+  } else {
+    if (!p.txHash) throw new Error(`leg ${id}: external payment has no transaction hash to book`);
+    const ref = p.reference && p.reference.length <= 32 ? stringToHex(p.reference, { size: 32 }) : keccak256(stringToHex(p.reference ?? ''));
+    await tx('DEPLOYER', d.ledger, ledgerAbi, 'attestExternalPayment', [id, p.amount, BigInt(gw.externalChainId), p.txHash, ref], `book external payment for leg ${id}`);
+  }
+  return p;
 }
 
 // ---------------------------------------------------------------------- main
@@ -265,10 +284,7 @@ async function main() {
     expect('frozen company purchase rejected on chain', !frozenTry.ok && !!frozenTry.error?.startsWith('MemberIsFrozen'), frozenTry.error ?? 'accepted');
 
     log('\n[5] Company C pays late, is unfrozen with a smaller line');
-    const leg = await L.getLeg(legC);
-    const p = await gw.pay(keys.OWNER_C, await L.settlementAddress(legC), leg.amount, `tabula leg ${legC} late`);
-    step('payment', { legId: legC.toString(), rail: p.rail, payer: 'Company C', amount: p.amount.toString(), status: p.status, reference: p.reference, txHash: p.txHash, late: true });
-    await tx('DEPLOYER', d.ledger, ledgerAbi, 'collect', [legC], `collect late leg ${legC}`);
+    await settleLeg(gw, legC, true);
     const after = await L.member(addr('OWNER_C'));
     log(`  Company C frozen: ${after.frozen}, late ${after.lateLegs}, flags ${after.overdueFlags}, new limit ${fmt(await L.creditLimit(addr('OWNER_C')))}`);
     result.overdue = { legId: legC.toString(), frozenAfterFlag: mC.frozen, frozenAfterPay: after.frozen, limitAfter: (await L.creditLimit(addr('OWNER_C'))).toString() };

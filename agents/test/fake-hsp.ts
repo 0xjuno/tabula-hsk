@@ -5,15 +5,29 @@
 // guide (revision 2026-10-30); the real server's exact schema may differ.
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { toHex, type Address, type Hex } from 'viem';
+import { defineChain, toHex, type Address, type Hex } from 'viem';
 import { loadDeployment, loadKeys, makeClients, pickChain } from '../src/chain.ts';
 import { send, tokenAbi } from '../src/ledger.ts';
 
-const chain = pickChain();
-const c = makeClients(chain);
-const d = loadDeployment(chain);
-const keys = loadKeys(chain);
+const ledgerChain = pickChain();
+const keys = loadKeys(ledgerChain);
 const port = Number(process.env.FAKE_HSP_PORT ?? 4900);
+// By default the fake settles on the ledger's chain in the ledger token. With
+// FAKE_HSP_CHAIN_ID, FAKE_HSP_RPC and FAKE_HSP_TOKEN it settles on another chain instead,
+// like an HSP QA gateway that settles outside HSK Chain.
+const external = process.env.FAKE_HSP_CHAIN_ID
+  ? defineChain({
+      id: Number(process.env.FAKE_HSP_CHAIN_ID),
+      name: 'fake payment chain',
+      nativeCurrency: { name: 'ETH', symbol: 'ETH', decimals: 18 },
+      rpcUrls: { default: { http: [process.env.FAKE_HSP_RPC!] } },
+    })
+  : undefined;
+const chain = external ?? ledgerChain;
+const c = makeClients(chain);
+const d = external
+  ? ({ ...loadDeployment(ledgerChain), token: process.env.FAKE_HSP_TOKEN as Address } as ReturnType<typeof loadDeployment>)
+  : loadDeployment(ledgerChain);
 
 type Order = { flowId: string; requestId: string; payTo: Address; usd: string; merchant: string; message?: any; tx?: Hex; status: string };
 const orders = new Map<string, Order>();

@@ -110,6 +110,8 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
     uint256 public immutable limitPremium;
     uint256 public immutable limitUltimate;
     bytes32 public immutable boxInitCodeHash;
+    /// @notice Key allowed to book payments that settled on another chain. Zero disables it.
+    address public immutable settlementAttestor;
 
     // ----------------------------------------------------------------- state
 
@@ -117,6 +119,7 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
     mapping(address agent => address member) public agentOf;
     mapping(address agent => mapping(uint256 nonce => bool)) public nonceUsed;
     mapping(address agent => uint256) public bindingNonce;
+    mapping(uint256 chainId => mapping(bytes32 txHash => bool)) public paymentTxUsed;
 
     mapping(uint64 cycleId => Cycle) internal _cycles;
     mapping(uint64 cycleId => address[]) internal _participants;
@@ -161,6 +164,7 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
     event LegSettled(uint256 indexed legId, bool onTime);
     event LegOverdue(uint256 indexed legId, address indexed debtor);
     event ExcessRefunded(uint256 indexed legId, address to, uint256 amount);
+    event ExternalPayment(uint256 indexed legId, uint256 amount, uint256 chainId, bytes32 paymentTx, bytes32 ref);
     event MemberFrozen(address indexed member);
     event MemberUnfrozen(address indexed member);
 
@@ -188,6 +192,9 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
     error LegNotOpen(uint256 legId);
     error ZeroAddress();
     error BadConfig();
+    error NotAttestor();
+    error SameChainUseCollect();
+    error PaymentAlreadyBooked(bytes32 paymentTx);
 
     // ----------------------------------------------------------- constructor
 
@@ -198,7 +205,8 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
         IKycSBT kyc_,
         uint64 cycleLength_,
         uint64 paymentWindow_,
-        uint256[4] memory limits_
+        uint256[4] memory limits_,
+        address settlementAttestor_
     ) EIP712("Tabula", "1") {
         if (address(token_) == address(0) || address(kyc_) == address(0)) revert ZeroAddress();
         if (cycleLength_ == 0 || paymentWindow_ == 0) revert BadConfig();
@@ -213,6 +221,7 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
         limitPremium = limits_[2];
         limitUltimate = limits_[3];
         boxInitCodeHash = keccak256(type(SettlementBox).creationCode);
+        settlementAttestor = settlementAttestor_;
     }
 
     // ------------------------------------------------------------ membership
@@ -460,26 +469,7 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
         uint256 excess = bal - take;
 
         Member storage d = members[L.debtor];
-        bool settledNow;
-        bool onTime;
-        if (take > 0) {
-            L.paid += uint128(take);
-            d.outstanding -= uint128(take);
-            if (L.paid == L.amount) {
-                settledNow = true;
-                onTime = L.status == LegStatus.Open && block.timestamp <= L.due;
-                if (onTime) d.onTimeLegs += 1;
-                else d.lateLegs += 1;
-                if (L.status == LegStatus.Overdue) {
-                    d.overdueOpen -= 1;
-                    if (d.overdueOpen == 0) {
-                        d.frozen = false;
-                        emit MemberUnfrozen(L.debtor);
-                    }
-                }
-                L.status = LegStatus.Paid;
-            }
-        }
+        (bool settledNow, bool onTime) = _applyPayment(L, take);
 
         if (box.code.length == 0) {
             new SettlementBox{salt: bytes32(legId)}();
@@ -494,6 +484,54 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
             emit ExcessRefunded(legId, d.payout, excess);
         }
         moved = bal;
+    }
+
+    /// @dev Book `take` against a leg: reduce the debtor's exposure, and when the leg is fully
+    /// paid record it as on time or late and lift an overdue freeze if this was the last one.
+    function _applyPayment(Leg storage L, uint256 take) internal returns (bool settledNow, bool onTime) {
+        if (take == 0) return (false, false);
+        Member storage d = members[L.debtor];
+        L.paid += uint128(take);
+        d.outstanding -= uint128(take);
+        if (L.paid == L.amount) {
+            settledNow = true;
+            onTime = L.status == LegStatus.Open && block.timestamp <= L.due;
+            if (onTime) d.onTimeLegs += 1;
+            else d.lateLegs += 1;
+            if (L.status == LegStatus.Overdue) {
+                d.overdueOpen -= 1;
+                if (d.overdueOpen == 0) {
+                    d.frozen = false;
+                    emit MemberUnfrozen(L.debtor);
+                }
+            }
+            L.status = LegStatus.Paid;
+        }
+    }
+
+    /// @notice Record a payment that settled on another chain (for example an HSP payment
+    /// that the gateway settled outside HSK Chain), straight to the creditor's payout address.
+    /// Only the settlement attestor fixed at deployment may call it, and only for another
+    /// chain: on this chain the deposit address balance is the proof and `collect` is used.
+    /// Each external transaction can be booked once. Disabled when the attestor is zero.
+    function attestExternalPayment(uint256 legId, uint256 amount, uint256 chainId, bytes32 paymentTx, bytes32 ref)
+        external
+        nonReentrant
+    {
+        if (settlementAttestor == address(0) || msg.sender != settlementAttestor) revert NotAttestor();
+        if (chainId == block.chainid) revert SameChainUseCollect();
+        if (legId >= _legs.length) revert UnknownLeg(legId);
+        if (paymentTxUsed[chainId][paymentTx]) revert PaymentAlreadyBooked(paymentTx);
+        Leg storage L = _legs[legId];
+        uint256 remaining = uint256(L.amount) - L.paid;
+        if (remaining == 0) revert LegNotOpen(legId);
+        uint256 take = amount < remaining ? amount : remaining;
+        if (take == 0) revert BadAmount();
+        paymentTxUsed[chainId][paymentTx] = true;
+        (bool settledNow, bool onTime) = _applyPayment(L, take);
+        emit ExternalPayment(legId, take, chainId, paymentTx, ref);
+        emit LegPayment(legId, take, L.paid);
+        if (settledNow) emit LegSettled(legId, onTime);
     }
 
     /// @notice Flag a leg that is still unpaid after its due time. Freezes the debtor.

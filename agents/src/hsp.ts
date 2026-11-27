@@ -113,12 +113,14 @@ export class HspGateway implements SettlementGateway {
   readonly c: Clients;
   readonly d: Deployment;
   readonly token: TokenChoice;
+  readonly externalChainId?: number;
 
   constructor(mcp: McpClient, c: Clients, d: Deployment, token: TokenChoice) {
     this.mcp = mcp;
     this.c = c;
     this.d = d;
     this.token = token;
+    if (token.chainId !== c.chain.id) this.externalChainId = token.chainId;
   }
 
   static async connect(c: Clients, d: Deployment): Promise<HspGateway> {
@@ -131,10 +133,18 @@ export class HspGateway implements SettlementGateway {
     if (missing.length) throw new Error(`HSP MCP is missing tools: ${missing.join(', ')}`);
     const cfg = await mcp.call('get_chain_config', {});
     keep(c.chain.id, 'chain-config.json', cfg);
-    const token = findToken(cfg, d.token, c.chain.id);
+    // Same chain: the ledger token must be an HSP token, and payments go to deposit addresses.
+    // Otherwise (HSP_PAYMENT_CHAIN_ID + HSP_PAYMENT_TOKEN): HSP settles on that chain straight
+    // to the creditor and the ledger's attestor books the payment (attestExternalPayment).
+    const extChain = process.env.HSP_PAYMENT_CHAIN_ID ? Number(process.env.HSP_PAYMENT_CHAIN_ID) : undefined;
+    const extToken = process.env.HSP_PAYMENT_TOKEN as Address | undefined;
+    const token =
+      extChain !== undefined && extToken ? findToken(cfg, extToken, extChain) : findToken(cfg, d.token, c.chain.id);
     if (!token)
       throw new Error(
-        `HSP does not list the ledger token ${d.token} on chain ${c.chain.id}; deploy the ledger with SETTLEMENT_TOKEN set to an HSP token (see demo/hsp/chain-config.json)`,
+        extChain !== undefined
+          ? `HSP does not list token ${extToken} on chain ${extChain} (see demo/hsp/${c.chain.id}/chain-config.json)`
+          : `HSP does not list the ledger token ${d.token} on chain ${c.chain.id}; deploy the ledger with SETTLEMENT_TOKEN set to an HSP token, or set HSP_PAYMENT_CHAIN_ID and HSP_PAYMENT_TOKEN for an external rail (see demo/hsp/${c.chain.id}/chain-config.json)`,
       );
     if (token.protocol !== 'eip3009') throw new Error(`token protocol ${token.protocol} not supported by this rail yet`);
     return new HspGateway(mcp, c, d, token);
@@ -194,8 +204,8 @@ export class HspGateway implements SettlementGateway {
     if (getAddress(prep.pay_to) !== getAddress(payTo)) problems.push(`pay_to ${prep.pay_to} != ${payTo}`);
     if (getAddress(prep.payer) !== payer) problems.push(`payer ${prep.payer} != ${payer}`);
     if (e.primaryType !== 'TransferWithAuthorization') problems.push(`primaryType ${e.primaryType}`);
-    if (getAddress(e.domain.verifyingContract) !== getAddress(this.d.token)) problems.push(`token ${e.domain.verifyingContract}`);
-    if (Number(e.domain.chainId) !== this.c.chain.id) problems.push(`chainId ${e.domain.chainId}`);
+    if (getAddress(e.domain.verifyingContract) !== getAddress(t.address)) problems.push(`token ${e.domain.verifyingContract}`);
+    if (Number(e.domain.chainId) !== t.chainId) problems.push(`chainId ${e.domain.chainId}`);
     if (getAddress(e.message.to) !== getAddress(payTo)) problems.push(`authorization to ${e.message.to}`);
     if (getAddress(e.message.from) !== payer) problems.push(`authorization from ${e.message.from}`);
     if (BigInt(e.message.value) < amount) problems.push(`authorization value ${e.message.value} < leg ${amount}`);
