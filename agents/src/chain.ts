@@ -121,7 +121,8 @@ export type Clients = {
 export function makeClients(chain: Chain): Clients {
   const rpc = process.env.TABULA_RPC ?? chain.rpcUrls.default.http[0];
   const transport = http(rpc, { retryCount: 3, timeout: 30_000 });
-  const pub = createPublicClient({ chain, transport }) as PublicClient;
-  const wallet = (key: Hex) => createWalletClient({ chain, transport, account: privateKeyToAccount(key) });
+  const pub = createPublicClient({ chain, transport, pollingInterval: 1_000 }) as PublicClient;
+  const wallet = (key: Hex) =>
+    createWalletClient({ chain, transport, account: privateKeyToAccount(key), pollingInterval: 1_000 });
   return { chain, pub, wallet };
 }

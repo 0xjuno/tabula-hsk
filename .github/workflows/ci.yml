@@ -43,3 +43,10 @@ jobs:
           export DEPLOYER_KEY=$(cast wallet private-key --mnemonic "test test test test test test test test test test test junk" --mnemonic-index 0)
           forge script contracts/script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
           cd agents && TABULA_CHAIN=local node src/demo.ts
+
+      - name: MCP server smoke test
+        working-directory: agents
+        run: |
+          TABULA_CHAIN=local node src/sellers.ts &
+          sleep 3
+          TABULA_CHAIN=local node scripts/mcp-smoke.mjs
