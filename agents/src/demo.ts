@@ -112,6 +112,12 @@ async function tx(role: Role, to: Address, abi: typeof ledgerAbi, fn: string, ar
 
 async function setup() {
   log('\n[setup] members, KYC, agents, gas');
+  // the scenes assume limits of $100, $250, $500 at scale 1; a run at another scale needs a
+  // deployment with LIMIT_UNIT scaled the same way (scale 0.01: LIMIT_UNIT=10000)
+  const basic = await L.read<bigint>('limitBasic');
+  if (basic !== usd(100 * scale)) {
+    throw new Error(`ledger KYC BASIC limit is ${fmt(basic)} but TABULA_SCALE=${scale} expects ${fmt(usd(100 * scale))}; deploy with LIMIT_UNIT=${Math.round(1e6 * scale)}`);
+  }
   if (!isLocal) {
     // One full run burns under 0.001 HSK per role wallet (measured on a fork of HSK testnet).
     const topUp = process.env.TABULA_GAS_TOPUP ?? '0.02';

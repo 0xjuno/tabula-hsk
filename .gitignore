@@ -27,3 +27,4 @@ demo/results/*-fork-*.json
 dashboard/config.json
 demo/hsp/31337/
 dashboard/config.local.json
+demo/hsp/*-*/

@@ -49,6 +49,7 @@ contract Deploy is Script {
         vm.serializeBool(j, "tokenIsMock", mockToken);
         vm.serializeUint(j, "cycleSeconds", cycle);
         vm.serializeUint(j, "paymentWindowSeconds", window);
+        vm.serializeUint(j, "limitUnit", unit);
         vm.serializeUint(j, "genesis", ledger.genesis());
         string memory json = vm.serializeAddress(j, "ledger", address(ledger));
         vm.writeJson(json, out);

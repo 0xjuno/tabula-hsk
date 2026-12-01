@@ -220,9 +220,11 @@ export class HspSession {
   }
 }
 
-// evidence of every HSP call, per chain (demo/hsp/<chainId>/); local runs are git-ignored
+// evidence of every HSP call, per chain (demo/hsp/<chainId>/). Local runs and labelled
+// rehearsals (TABULA_RUN_LABEL, e.g. a fork) go to their own git-ignored folders.
 function keep(chainId: number, name: string, v: unknown) {
-  const dir = join(repoRoot, 'demo', 'hsp', String(chainId));
+  const label = process.env.TABULA_RUN_LABEL?.replace(/[^a-z0-9]/gi, '');
+  const dir = join(repoRoot, 'demo', 'hsp', label ? `${chainId}-${label}` : String(chainId));
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, name), JSON.stringify(v, null, 2) + '\n');
 }
