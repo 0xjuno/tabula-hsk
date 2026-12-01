@@ -1,0 +1,31 @@
+{
+  "at": "2026-12-01T01:10:14.244Z",
+  "chainId": 11155111,
+  "token": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+  "amountUsd": "1",
+  "signedRaw": "1000401",
+  "payer": "0x090138D9643FC9D46F2f8F787D344D16de44f2A4",
+  "payTo": "0xafF8070D88951De626467773DCd4dE00833686AF",
+  "hspRequestId": "tabula-probe-16d505f0a1",
+  "hspFlowId": "c28bf79b-92d2-46ca-a71a-70152ddea0bf",
+  "paymentUrl": "https://merchant-qa.hashkeymerchant.com/checkout/c28bf79b-92d2-46ca-a71a-70152ddea0bf",
+  "status": "payment-safe",
+  "attributionVerified": true,
+  "secondsToStatus": {
+    "payment-submitted": 4.9,
+    "payment-included": 17.6,
+    "payment-safe": 173.7
+  },
+  "txHash": "0xc67b95b93b90a13af452cdfbd365c8f372ce1c50d8da4758d92595fe5f2f4f5a",
+  "explorer": "https://sepolia.etherscan.io/tx/0xc67b95b93b90a13af452cdfbd365c8f372ce1c50d8da4758d92595fe5f2f4f5a",
+  "toolsCalled": [
+    "get_chain_config",
+    "create_order",
+    "get_order",
+    "estimate_fee",
+    "prepare_payment",
+    "finalize_payment",
+    "submit_payment",
+    "query_payment"
+  ]
+}

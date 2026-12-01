@@ -8,7 +8,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { formatUnits, parseUnits, toHex } from 'viem';
+import { formatUnits, parseAbi, parseUnits, toHex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { explorerTx, loadDeployment, loadKeys, makeClients, pickChain, repoRoot, type Role } from './chain.ts';
 import { LedgerView } from './ledger.ts';
@@ -49,7 +49,10 @@ const order = await hsp.call(
   },
   `order-${id}.json`,
 );
-const before = await new LedgerView(c, d).tokenBalance(payTo).catch(() => undefined);
+// balance of the payee in the token HSP pays with, on the network it pays on
+const balanceOf = () =>
+  hsp.settle.pub.readContract({ address: t.address, abi: parseAbi(['function balanceOf(address) view returns (uint256)']), functionName: 'balanceOf', args: [payTo] });
+const before = await balanceOf();
 const p = await new PaymentAgent(hsp, new LedgerView(c, d), keys[payerRole as Role]).payPlain(
   { flowId: order.flow_id, requestId: order.payment_request_id, paymentUrl: order.payment_url, issuedAt },
   payTo,
@@ -71,7 +74,8 @@ const out = {
   secondsToStatus: p.timeline,
   txHash: p.txHash,
   explorer: p.txHash ? explorerTx(hsp.settle.chain, p.txHash) : undefined,
-  payeeBalanceBefore: before?.toString(),
+  payeeBalanceBefore: before.toString(),
+  payeeBalanceAfter: (await balanceOf()).toString(),
   toolsCalled: [...hsp.called],
 };
 const dir = join(repoRoot, 'demo', 'results');
