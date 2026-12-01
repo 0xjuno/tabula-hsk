@@ -100,7 +100,7 @@ run('forge', ['script', 'contracts/script/Deploy.s.sol', '--rpc-url', rpc, '--br
 console.log('ledger deployed (deployments/31337-local.json)');
 
 // 3. HSP stand-in
-const env = { TABULA_CHAIN: 'local', TABULA_RPC: rpc, TABULA_DEPLOYMENT: deployment, TABULA_RAIL: rail === 'mock' ? 'mock' : 'hsp' };
+const env = { TABULA_CHAIN: 'local', TABULA_RPC: rpc, TABULA_DEPLOYMENT: deployment, TABULA_RAIL: rail === 'mock' ? 'mock' : 'hsp', TABULA_PORT: String(await freePort(4801)) };
 if (rail !== 'mock') {
   const hspPort = await freePort(4900);
   const fake = spawn(process.execPath, ['test/fake-hsp.ts'], { cwd: join(root, 'agents'), env: { ...process.env, ...env, FAKE_HSP_PORT: String(hspPort), FAKE_HSP_FEE: '41' }, stdio: 'ignore' });

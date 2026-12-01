@@ -10,11 +10,17 @@
 //                                 and the transfer is on chain.
 // Buyer side:   buy(url, service) -> quote, sign the Tab (EIP-712), purchase.
 //               paid(url, flowId) -> after the buyer's company paid the HSP order.
+//
+// The same skills are on A2A (agent card at /.well-known/agent-card.json, JSON-RPC
+// message/send at /a2a, see a2a.ts), and the buyer side uses A2A. A2A also carries
+// settlement terms between companies: the company owed a leg sends its HSP order to the
+// debtor's agent, whose company payment agent checks and pays it, or refuses.
 import { createServer, type Server } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { keccak256, toHex, stringToHex, type Address, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { type Clients, type Deployment } from './chain.ts';
+import { a2aSend, agentCard, reply, requestData, type A2AMessage } from './a2a.ts';
 import { ledgerAbi, send, tabDomain, TAB_TYPES, usd, type Tab, type SendResult } from './ledger.ts';
 
 export type Service = { id: string; title: string; priceUsd: number };
@@ -38,6 +44,12 @@ export type PurchaseOutcome = {
 export interface PayNowDesk {
   openPurchase(amount: bigint, label: string): Promise<{ flowId: string; requestId: string; paymentUrl?: string; issuedAt: number; payTo: Address }>;
   isPaid(terms: { flowId: string; requestId: string; issuedAt: number }, buyerAgent: Address, amount: bigint): Promise<{ ok: boolean; status: string; txHash?: Hex }>;
+}
+
+/** The company's payment agent, reached through this agent for settlement terms over A2A. */
+export interface Treasury {
+  readonly company: string;
+  payTerms(terms: { legId?: bigint; flowId: string; requestId: string; paymentUrl?: string; issuedAt: number }): Promise<unknown>;
 }
 
 const CREDIT_REFUSED = /^(CreditLimitExceeded|MemberIsFrozen|AgentCapExceeded)\b/;
@@ -66,6 +78,8 @@ export class Agent {
   recordRejections = true;
   /** Set to take payment now through HSP when the ledger refuses credit. */
   desk?: PayNowDesk;
+  /** Set to accept settlement terms from other companies over A2A. */
+  treasury?: Treasury;
   private pending = new Map<string, { tab: Tab; service: Service; terms: PayNow }>();
 
   readonly name: string;
@@ -98,6 +112,8 @@ export class Agent {
         if (req.method === 'GET' && req.url === '/catalog') {
           return reply(200, { agent: this.name, address: this.address, services: this.services });
         }
+        if (req.method === 'GET' && req.url === '/.well-known/agent-card.json') return reply(200, this.card());
+        if (req.method === 'POST' && req.url === '/a2a') return reply(200, await this.a2a(input));
         if (req.method === 'POST' && req.url === '/quote') return reply(200, await this.quote(input));
         if (req.method === 'POST' && req.url === '/purchase') {
           const out = await this.fulfil(tabFromJson(input.tab), input.signature as Hex);
@@ -118,6 +134,50 @@ export class Agent {
 
   async close(): Promise<void> {
     await new Promise<void>((r) => (this.server ? this.server.close(() => r()) : r()));
+  }
+
+  card() {
+    const skills = [
+      { id: 'catalog', name: 'Catalog', description: 'Services and prices in USD.', tags: ['catalog'], examples: ['catalog'] },
+      { id: 'quote', name: 'Quote on credit', description: 'Credit terms for a service: the EIP-712 Tab the buyer agent signs. Data part {kind: "tabula/quote", service, buyerAgent, units}.', tags: ['credit', 'tabula'] },
+      { id: 'purchase', name: 'Purchase on credit', description: 'Submit the signed Tab. Delivered if the Tabula ledger accepts it; if it refuses credit, the reply carries an HSP order to pay now. Data part {kind: "tabula/purchase", tab, signature}.', tags: ['credit', 'hsp', 'tabula'] },
+      { id: 'paid', name: 'Paid through HSP', description: 'The HSP order for a refused purchase was paid; deliver after checking it. Data part {kind: "tabula/paid", flowId}.', tags: ['hsp', 'payment'] },
+    ];
+    if (this.treasury)
+      skills.push({ id: 'settlement-terms', name: 'Settlement terms', description: `HSP order for a Tabula settlement leg owed by ${this.treasury.company}. Checked against the ledger leg before anything is signed; paid or refused with the reason. Data part {kind: "tabula/settlement-terms", legId, flowId, requestId, issuedAt}.`, tags: ['hsp', 'settlement', 'a2a'] });
+    return agentCard({ name: this.name, description: `${this.name} sells ${this.services.map((x) => x.title).join(', ')} on credit through the Tabula ledger (${this.c.chain.name}).`, url: this.url, skills });
+  }
+
+  private async a2a(rpc: { id?: unknown; method?: string; params?: { message?: A2AMessage } }) {
+    const ok = (result: unknown) => ({ jsonrpc: '2.0', id: rpc.id ?? null, result });
+    const err = (code: number, message: string) => ({ jsonrpc: '2.0', id: rpc.id ?? null, error: { code, message } });
+    if (rpc.method !== 'message/send') return err(-32601, `method not found: ${rpc.method}`);
+    const ctx = rpc.params?.message?.contextId;
+    const d = requestData(rpc.params?.message);
+    if (!d) return err(-32602, 'expected a data part with a kind, or the text "catalog"');
+    switch (d.kind) {
+      case 'tabula/catalog':
+        return ok(reply({ kind: 'tabula/catalog', agent: this.name, address: this.address, ledger: this.d.ledger, chainId: this.c.chain.id, services: this.services }, ctx));
+      case 'tabula/quote':
+        return ok(reply({ kind: 'tabula/quote', ...(await this.quote(d as never)) }, ctx));
+      case 'tabula/purchase':
+        return ok(reply({ kind: 'tabula/purchase-result', ...(await this.fulfil(tabFromJson(d.tab as Record<string, string>), d.signature as Hex)) }, ctx));
+      case 'tabula/paid':
+        return ok(reply({ kind: 'tabula/purchase-result', ...(await this.deliverPaid(String(d.flowId))) }, ctx));
+      case 'tabula/settlement-terms': {
+        if (!this.treasury) return err(-32602, 'this agent does not take settlement terms');
+        const terms = { legId: d.legId === undefined ? undefined : BigInt(String(d.legId)), flowId: String(d.flowId), requestId: String(d.requestId), paymentUrl: d.paymentUrl as string | undefined, issuedAt: Number(d.issuedAt ?? Date.now()) };
+        try {
+          const payment = await this.treasury.payTerms(terms);
+          return ok(reply({ kind: 'tabula/settlement-paid', legId: d.legId, payment }, ctx));
+        } catch (e) {
+          if ((e as Error).name !== 'TermsRefused') throw e;
+          return ok(reply({ kind: 'tabula/settlement-refused', legId: d.legId, requestId: d.requestId, reason: (e as Error).message }, ctx));
+        }
+      }
+      default:
+        return err(-32602, `unknown kind ${String(d.kind)}`);
+    }
   }
 
   private async quote(input: { service: string; buyerAgent: Address; units?: number }) {
@@ -184,13 +244,11 @@ export class Agent {
   // ------------------------------------------------------------------- buyer
 
   async buy(sellerUrl: string, service: string, units = 1): Promise<PurchaseOutcome> {
-    const qr = await fetch(`${sellerUrl}/quote`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: jsonOut({ service, buyerAgent: this.address, units }),
-    });
-    if (!qr.ok) throw new Error(`quote failed: ${await qr.text()}`);
-    const quote = (await qr.json()) as { tab: Record<string, string>; ledger: Address; chainId: number };
+    const quote = (await a2aSend(sellerUrl, { kind: 'tabula/quote', service, buyerAgent: this.address, units })) as unknown as {
+      tab: Record<string, string>;
+      ledger: Address;
+      chainId: number;
+    };
     if (quote.ledger.toLowerCase() !== this.d.ledger.toLowerCase() || quote.chainId !== this.c.chain.id)
       throw new Error('seller quoted a different ledger');
     const tab = tabFromJson(quote.tab);
@@ -203,20 +261,14 @@ export class Agent {
       primaryType: 'Tab',
       message: tab,
     });
-    const pr = await fetch(`${sellerUrl}/purchase`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: jsonOut({ tab, signature }),
-    });
-    const out = (await pr.json()) as PurchaseOutcome;
+    const out = (await a2aSend(sellerUrl, { kind: 'tabula/purchase', tab: JSON.parse(jsonOut(tab)), signature })) as unknown as PurchaseOutcome;
     out.buyer = this.name;
     return out;
   }
 
   /** Tell the seller its HSP order was paid (by this agent's company) and collect the service. */
   async paid(sellerUrl: string, flowId: string): Promise<PurchaseOutcome> {
-    const r = await fetch(`${sellerUrl}/paid`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: jsonOut({ flowId }) });
-    const out = (await r.json()) as PurchaseOutcome;
+    const out = (await a2aSend(sellerUrl, { kind: 'tabula/paid', flowId })) as unknown as PurchaseOutcome;
     out.buyer = this.name;
     return out;
   }

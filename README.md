@@ -37,8 +37,9 @@ and A2A Settlement). Built from scratch during the hackathon; the first commit i
    settlement legs. Each leg has its own deposit address (a CREATE2 `SettlementBox`) known
    before deployment.
 5. Each leg is paid through HSP by two agents. The company owed the leg has its agent open an
-   HSP order (`create_order`) with `pay_to` set to the leg's deposit address. The paying
-   company's agent reads it back (`get_order`) and goes on only if recipient, chain, token,
+   HSP order (`create_order`) with `pay_to` set to the leg's deposit address, and send it to the
+   paying company's agent over A2A. That agent reads the order back (`get_order`) and goes on
+   only if recipient, chain, token,
    amount and merchant name match the leg on chain and the fee HSP adds (`estimate_fee`) is
    under a cap. Then `prepare_payment`, where the EIP-712 authorization is checked again field
    by field, the signature, `finalize_payment`, `submit_payment` and `query_payment`.
@@ -132,9 +133,16 @@ comes from `node agents/scripts/evidence-table.mjs <results file>`.
 
 ## Agents
 
-- `agents/src/agent.ts` an agent sells over HTTP (`/quote`, `/purchase`, `/paid`) and buys
-  from other agents. The seller records the buyer's signed Tab on the ledger and delivers only
-  if the ledger accepted it, or, when credit is refused, after its HSP order is paid.
+- `agents/src/agent.ts` an agent sells and buys services. The seller records the buyer's signed
+  Tab on the ledger and delivers only if the ledger accepted it, or, when credit is refused,
+  after its HSP order is paid.
+- `agents/src/a2a.ts` agents talk A2A (protocol 0.3, JSON-RPC): each one publishes an agent card
+  at `/.well-known/agent-card.json` and answers `message/send` at `/a2a` with a data part per
+  skill (`tabula/quote`, `tabula/purchase`, `tabula/paid`, `tabula/catalog`). Buying goes over
+  A2A, and so do settlement terms between companies: the company owed a leg sends its HSP order
+  as `tabula/settlement-terms`, and the debtor's agent replies `tabula/settlement-paid` with the
+  HSP payment, or `tabula/settlement-refused` with the reason. Try it with
+  `node agents/scripts/a2a-smoke.mjs` against running sellers (`node agents/src/sellers.ts`).
 - `agents/src/mcp-server.ts` a Tabula MCP server, so any MCP client (Claude Code, Cursor, Codex)
   can act as a company's buying agent: `tabula_credit`, `tabula_catalog`,
   `tabula_buy_on_credit`, `tabula_obligations`, `tabula_settle`.

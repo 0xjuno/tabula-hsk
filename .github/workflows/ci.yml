@@ -58,9 +58,10 @@ jobs:
           npm install --no-audit --no-fund
           npm run demo -- --exit
 
-      - name: MCP server smoke test
+      - name: MCP server and A2A smoke tests
         working-directory: agents
         run: |
           TABULA_CHAIN=local node src/sellers.ts &
           sleep 3
           TABULA_CHAIN=local node scripts/mcp-smoke.mjs
+          node scripts/a2a-smoke.mjs http://127.0.0.1:4802

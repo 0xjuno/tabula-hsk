@@ -8,6 +8,7 @@
 //   TABULA_SKIP_OVERDUE=1            (stop after the first settlement)
 //   TABULA_RPC=<url>                 (override the chain RPC, e.g. a local fork)
 //   TABULA_RUN_LABEL=fork            (tag the results file of a rehearsal)
+//   TABULA_PORT=4801                 (first of the three agent ports)
 //   TABULA_GAS_TOPUP=0.02 TABULA_GAS_MIN=0.005  (HSK the deployer sends each role wallet below MIN)
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,6 +26,7 @@ import {
 } from './chain.ts';
 import { Agent, type PurchaseOutcome } from './agent.ts';
 import { MockGateway, type Payment, type SettlementGateway } from './gateway.ts';
+import { a2aSend } from './a2a.ts';
 import { BINDING_TYPES, chainTime, fmt, kycAbi, LedgerView, ledgerAbi, send, tabDomain, tokenAbi, usd } from './ledger.ts';
 
 const chain = pickChain();
@@ -251,18 +253,38 @@ async function book(legId: bigint, p: Payment, creditor: Role) {
   if (!r.ok) throw new Error(`confirmPaid for leg ${legId} failed: ${r.error}`);
 }
 
+// HSP rail: the company owed a leg has its agent open the HSP order and send it to the debtor
+// company's agent over A2A (message/send, kind tabula/settlement-terms). The debtor's payment
+// agent checks it against the ledger and pays it, or refuses with the reason.
+async function termsOverA2A(legId: bigint, override?: { payTo?: Address; amount?: bigint; note?: string }) {
+  const leg = await L.getLeg(legId);
+  const debtor = COMPANIES.findIndex((x) => addr(x.owner) === leg.debtor);
+  const creditor = COMPANIES.find((x) => addr(x.owner) === leg.creditor)!;
+  const terms = await hspGw!.creditorAgent(keys[creditor.owner]).issueTerms(legId, override);
+  const ans = await a2aSend(agents[debtor].url, {
+    kind: 'tabula/settlement-terms',
+    legId: legId.toString(),
+    flowId: terms.flowId,
+    requestId: terms.requestId,
+    paymentUrl: terms.paymentUrl,
+    issuedAt: terms.issuedAt,
+    from: company(creditor.owner),
+  });
+  if (ans.kind === 'tabula/settlement-refused') return { terms, refused: String(ans.reason) };
+  if (ans.kind !== 'tabula/settlement-paid') throw new Error(`leg ${legId}: unexpected A2A reply ${String(ans.kind)}`);
+  const p = ans.payment as Payment;
+  return { terms, payment: { ...p, amount: BigInt(String(p.amount)) } as Payment };
+}
+
 // HSP rail only: the company owed a leg sends dishonest terms (its own wallet instead of the
 // leg's deposit address, then double the amount). The paying company's agent must refuse
 // both before it signs anything, and the deposit address must stay empty.
 async function tamperedTerms(legId: bigint) {
-  const { TermsRefused } = await import('./hsp.ts');
   const leg = await L.getLeg(legId);
   const debtor = COMPANIES.find((x) => addr(x.owner) === leg.debtor)!;
   const creditor = COMPANIES.find((x) => addr(x.owner) === leg.creditor)!;
   const { payTo: box } = await hspGw!.hsp.payToFor(L, legId, leg.creditor);
   const before = await moneyOf(box);
-  const issuer = hspGw!.creditorAgent(keys[creditor.owner]);
-  const payer = hspGw!.paymentAgent(keys[debtor.owner]);
   const attempts = [
     // box mode: the creditor's own wallet instead of the deposit address; receipt mode, where
     // the creditor's payout is correct: its selling agent's wallet instead
@@ -271,21 +293,19 @@ async function tamperedTerms(legId: bigint) {
       : { name: `pay_to is ${company(creditor.owner)}'s agent wallet`, override: { payTo: addr(creditor.agent), note: 'tampered pay_to' } },
     { name: 'amount is doubled', override: { amount: (leg.amount - leg.paid) * 2n, note: 'tampered amount' } },
   ];
-  log(`  ${company(creditor.owner)} sends ${company(debtor.owner)} two dishonest HSP orders for leg ${legId}`);
+  log(`  ${company(creditor.owner)} sends ${company(debtor.owner)} two dishonest HSP orders for leg ${legId} (A2A)`);
   let refused = 0;
   for (const a of attempts) {
-    const terms = await issuer.issueTerms(legId, a.override);
-    try {
-      await payer.payTerms(terms);
+    const r = await termsOverA2A(legId, a.override);
+    if (!r.refused) {
       log(`  !! paid dishonest terms: ${a.name}`);
-    } catch (e) {
-      if (!(e instanceof TermsRefused)) throw e;
-      refused++;
-      const why = e.message.replace(/^.*?: /, '').replace(/0x[0-9a-fA-F]{40}/g, (h) => nameOf(h));
-      log(`  NO  ${a.name}: refused before signing`);
-      log(`      ${why.slice(0, 84)}`);
-      step('refused-terms', { legId: legId.toString(), tamper: a.name, requestId: terms.requestId, flowId: terms.flowId, reason: e.message });
+      continue;
     }
+    refused++;
+    const why = r.refused.replace(/^.*?: /, '').replace(/0x[0-9a-fA-F]{40}/g, (h) => nameOf(h));
+    log(`  NO  ${a.name}: refused before signing`);
+    log(`      ${why.slice(0, 84)}`);
+    step('refused-terms', { legId: legId.toString(), tamper: a.name, requestId: r.terms.requestId, flowId: r.terms.flowId, reason: r.refused, via: 'a2a message/send' });
   }
   const after = await moneyOf(box);
   expect('tampered HSP terms refused before signing', refused === attempts.length && after === before, `${refused}/${attempts.length}, box ${before} -> ${after}`);
@@ -309,14 +329,21 @@ async function settleCycle(gw: SettlementGateway, cycleId: bigint, payNow: (debt
     const where = hspGw?.hsp.mode === 'receipt' ? `paid to ${company(cr.owner)} directly` : `deposit address ${sh(box)}`;
     log(`  leg ${id}  ${company(co.owner)} → ${company(cr.owner)}  ${fmt(leg.amount)}  ${where}`);
     if (!payNow(leg.debtor)) continue;
-    const p = await gw.payLeg(id, keys[co.owner], keys[cr.owner]);
+    let p: Payment;
+    if (hspGw) {
+      const r = await termsOverA2A(id);
+      if (!r.payment) throw new Error(`leg ${id}: honest terms refused: ${r.refused}`);
+      p = r.payment;
+    } else {
+      p = await gw.payLeg(id, keys[co.owner], keys[cr.owner]);
+    }
     payments.push(p);
     step('payment', {
       legId: id.toString(), rail: p.rail, payer: co.label, payTo: p.payTo, amount: p.amount.toString(), status: p.status, reference: p.reference, txHash: p.txHash,
       hspRequestId: p.requestId, hspFlowId: p.flowId, attributionVerified: p.attributionVerified, seconds: p.seconds, timeline: p.timeline,
     });
     const took = p.seconds !== undefined ? ` in ${p.seconds}s` : '';
-    log(`        paid via ${p.rail}: ${p.status}${took}  ${p.txHash ? sh(p.txHash) : (p.reference ?? '').slice(0, 40)}`);
+    log(`        paid via ${p.rail}${hspGw ? ", terms over A2A" : ""}: ${p.status}${took}  ${p.txHash ? sh(p.txHash) : (p.reference ?? '').slice(0, 40)}`);
     await book(id, p, cr.owner);
   }
   return { cy, legIds, payments };
@@ -344,8 +371,14 @@ async function main() {
     // sellers can take payment now through HSP when the ledger refuses a buyer credit
     const { SellerDesk } = await import('./hsp.ts');
     for (const a of agents) a.desk = new SellerDesk(hspGw.hsp, L, a.address);
+    // each company's agent takes settlement terms over A2A and hands them to the company's
+    // payment agent, which holds the treasury key
+    agents.forEach((a, i) => {
+      const pay = hspGw!.paymentAgent(keys[COMPANIES[i].owner]);
+      a.treasury = { company: COMPANIES[i].label, payTerms: (t) => pay.payTerms(t) };
+    });
   }
-  let port = 4801;
+  let port = Number(process.env.TABULA_PORT ?? 4801);
   for (const a of agents) await a.listen(port++);
 
   // ---- 1. twelve trades on credit inside one cycle
@@ -439,7 +472,14 @@ async function main() {
 
     log('\n[5] Company C pays late, is unfrozen with a smaller line');
     const leg = await L.getLeg(legC);
-    const p = await gw.payLeg(legC, keys.OWNER_C, keys[COMPANIES.find((x) => addr(x.owner) === leg.creditor)!.owner]);
+    let p: Payment;
+    if (hspGw) {
+      const r = await termsOverA2A(legC);
+      if (!r.payment) throw new Error(`leg ${legC}: honest terms refused: ${r.refused}`);
+      p = r.payment;
+    } else {
+      p = await gw.payLeg(legC, keys.OWNER_C, keys[COMPANIES.find((x) => addr(x.owner) === leg.creditor)!.owner]);
+    }
     step('payment', { legId: legC.toString(), rail: p.rail, payer: 'Company C', amount: p.amount.toString(), status: p.status, reference: p.reference, txHash: p.txHash, hspRequestId: p.requestId, seconds: p.seconds, late: true });
     await book(legC, p, COMPANIES.find((x) => addr(x.owner) === leg.creditor)!.owner);
     const after = await L.member(addr('OWNER_C'));
