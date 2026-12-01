@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # HSP rail end to end against the fake HSP MCP server on a fresh local chain.
 #   FAKE_HSP_FEE=<raw units>  fee the fake adds on top of each leg (gas_fee_advanced = false)
-#   EXPECT=fail               the run must fail (fee above the cap) instead of passing
+#   FAKE_HSP_TAMPER=to|value  the fake gateway lies in prepare_payment (recipient or amount)
+#   EXPECT=fail               the payment agent must refuse to sign instead of the run passing
 #   PORT=8545 HSP_PORT=4900   local ports
 set -u
 cd "$(dirname "$0")/../.."
@@ -22,9 +23,9 @@ sleep 2
 TABULA_CHAIN=local TABULA_RPC="$RPC" TABULA_RAIL=hsp TABULA_HSP_CONFIRM=auto HSP_MCP_URL="http://127.0.0.1:$HSP_PORT/" \
   TABULA_SKIP_OVERDUE=1 node src/demo.ts > /tmp/hsp-rail.log 2>&1
 CODE=$?
-grep -E 'checks:|refusing|HSP pr_|FAILED' /tmp/hsp-rail.log | head -20
+grep -E 'checks:|refus|over the cap|HSP tabula|FAILED|NO  ' /tmp/hsp-rail.log | head -20
 if [ "${EXPECT:-pass}" = "fail" ]; then
-  grep -q 'refusing to sign HSP payment' /tmp/hsp-rail.log && { echo "rejected as expected"; exit 0; }
+  grep -qE 'TermsRefused.*(refusing to sign HSP payment|fee [0-9]+ on top of leg [0-9]+ is over the cap)' /tmp/hsp-rail.log && { echo "refused as expected"; exit 0; }
   echo "expected a refusal"; exit 1
 fi
 exit $CODE
