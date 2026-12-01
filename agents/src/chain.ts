@@ -39,6 +39,17 @@ export const hskMainnet = defineChain({
   blockExplorers: { default: { name: 'Blockscout', url: 'https://hsk.blockscout.com' } },
 });
 
+// Where HSP QA also pays (get_chain_config): used as the payment network in receipt mode,
+// e.g. TABULA_SETTLE_CHAIN=sepolia with Circle's test USDC when HSK testnet USDC is not at hand.
+export const sepolia = defineChain({
+  id: 11155111,
+  name: 'Ethereum Sepolia',
+  nativeCurrency: { name: 'Sepolia ETH', symbol: 'ETH', decimals: 18 },
+  rpcUrls: { default: { http: ['https://ethereum-sepolia-rpc.publicnode.com'] } },
+  blockExplorers: { default: { name: 'Etherscan', url: 'https://sepolia.etherscan.io' } },
+  testnet: true,
+});
+
 export const localChain = defineChain({
   id: 31337,
   name: 'Local anvil',
@@ -50,7 +61,8 @@ export function pickChain(name = process.env.TABULA_CHAIN ?? 'local'): Chain {
   if (name === 'local') return localChain;
   if (name === 'hsk-testnet') return hskTestnet;
   if (name === 'hsk-mainnet') return hskMainnet;
-  throw new Error(`unknown chain ${name} (local | hsk-testnet | hsk-mainnet)`);
+  if (name === 'sepolia') return sepolia;
+  throw new Error(`unknown chain ${name} (local | hsk-testnet | hsk-mainnet | sepolia)`);
 }
 
 export function explorerTx(chain: Chain, hash: Hex): string {
