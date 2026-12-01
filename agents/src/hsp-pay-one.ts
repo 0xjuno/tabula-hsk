@@ -1,10 +1,10 @@
 // One plain HSP payment between two of our company treasuries, timed from create_order to each
 // status HSP reports. This is where the seconds in the README come from.
 //
-//   TABULA_CHAIN=hsk-testnet TABULA_DEPLOYMENT=../deployments/133-v2.json \
-//     node src/hsp-pay-one.ts [usd=1] [payer=OWNER_A] [payee=OWNER_C]
+//   TABULA_CHAIN=hsk-testnet node src/hsp-pay-one.ts [usd=1] [payer=OWNER_A] [payee=OWNER_C]
 //
-// Set TABULA_HSP_WAIT=finalized to keep polling past payment-safe until payment-finalized.
+// Set TABULA_HSP_WAIT=finalized to keep polling past payment-safe until payment-finalized, and
+// TABULA_SETTLE_CHAIN / TABULA_SETTLE_TOKEN to pay on another network (see hsp.ts).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
