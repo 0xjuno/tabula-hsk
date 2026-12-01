@@ -15,15 +15,23 @@
 //
 // get_chain_config is read when the session opens, so a full settlement calls all eight HSP
 // tools. Every response is saved under demo/hsp/<chainId>/ as evidence.
+//
+// Where the money lands:
+//   box      HSP pays on the ledger's chain in the ledger's token, to the leg's settlement
+//            address; collect() proves it from the balance (HSK testnet with HSP's USDC).
+//   receipt  HSP pays somewhere else (TABULA_SETTLE_CHAIN / TABULA_SETTLE_TOKEN, e.g. a
+//            mainnet ledger while HSP QA pays on testnet), straight to the creditor's payout
+//            address. The creditor's agent checks the transfer on that chain and books it on
+//            the ledger with confirmPaid(). TABULA_SETTLE=receipt forces this mode.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
-import { formatUnits, getAddress, parseUnits, toHex, type Address, type Hex } from 'viem';
+import { formatUnits, getAddress, keccak256, pad, parseUnits, stringToHex, toHex, type Address, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { repoRoot, type Clients, type Deployment } from './chain.ts';
+import { makeClients, pickChain, repoRoot, type Clients, type Deployment } from './chain.ts';
 import { type Payment, type SettlementGateway } from './gateway.ts';
-import { LedgerView } from './ledger.ts';
+import { LedgerView, ledgerAbi, send, type SendResult } from './ledger.ts';
 import { McpClient } from './mcp.ts';
 
 export const HSP_MCP_URL = process.env.HSP_MCP_URL ?? 'https://mcp-qa.hashkeymerchant.com/';
@@ -117,6 +125,29 @@ function coerce(types: Record<string, { name: string; type: string }[]>, type: s
   return out;
 }
 
+const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+const topicAddr = (a: Address) => pad(a.toLowerCase() as Hex, { size: 32 });
+
+/** The token transfer from `from` to `to` in a payment transaction on the chain HSP paid on.
+ *  Without a transaction hash from HSP, look through recent logs of the token. */
+async function findTransfer(hsp: HspSession, txHash: Hex | undefined, from: Address, to: Address): Promise<{ tx: Hex; value: bigint } | undefined> {
+  const token = hsp.token.address;
+  const match = (l: { address: string; topics: readonly Hex[] }) =>
+    getAddress(l.address) === token && l.topics[0] === TRANSFER_TOPIC && l.topics[1] === topicAddr(from) && l.topics[2] === topicAddr(to);
+  if (txHash) {
+    const r = await hsp.settle.pub.getTransactionReceipt({ hash: txHash });
+    const l = r.logs.find((x) => match(x as never));
+    return l ? { tx: txHash, value: BigInt(l.data) } : undefined;
+  }
+  const latest = await hsp.settle.pub.getBlockNumber();
+  const logs = (await hsp.settle.pub.request({
+    method: 'eth_getLogs',
+    params: [{ address: token, fromBlock: toHex(latest > 2000n ? latest - 2000n : 0n), toBlock: 'latest', topics: [TRANSFER_TOPIC, topicAddr(from), topicAddr(to)] }],
+  } as never)) as { address: string; topics: Hex[]; data: Hex; transactionHash: Hex }[];
+  const l = logs.filter((x) => match(x)).pop();
+  return l ? { tx: l.transactionHash, value: BigInt(l.data) } : undefined;
+}
+
 const secondsSince = (t: number) => Math.round((Date.now() - t) / 100) / 10;
 const same = (a: unknown, b: string) => typeof a === 'string' && /^0x[0-9a-fA-F]{40}$/.test(a) && getAddress(a) === getAddress(b);
 
@@ -133,19 +164,33 @@ async function confirm(lines: string[]): Promise<void> {
 /** One MCP session with HSP, shared by both sides in this process. Records which tools ran. */
 export class HspSession {
   readonly mcp: McpClient;
-  readonly c: Clients;
+  readonly c: Clients; // the ledger's chain
   readonly d: Deployment;
-  readonly token: TokenChoice;
+  readonly settle: Clients; // the chain HSP pays on
+  readonly token: TokenChoice; // the token HSP pays with
+  readonly mode: 'box' | 'receipt';
   readonly called = new Set<string>();
 
-  private constructor(mcp: McpClient, c: Clients, d: Deployment, token: TokenChoice) {
+  private constructor(mcp: McpClient, c: Clients, d: Deployment, settle: Clients, token: TokenChoice, mode: 'box' | 'receipt') {
     this.mcp = mcp;
     this.c = c;
     this.d = d;
+    this.settle = settle;
     this.token = token;
+    this.mode = mode;
+  }
+
+  /** Where a leg's payment must go: its settlement address, or the creditor's payout address. */
+  async payToFor(L: LedgerView, legId: bigint, creditor: Address): Promise<{ payTo: Address; what: string }> {
+    if (this.mode === 'box') return { payTo: await L.settlementAddress(legId), what: "the leg's settlement address" };
+    return { payTo: (await L.member(creditor)).payout, what: "the creditor's payout address" };
   }
 
   static async connect(c: Clients, d: Deployment): Promise<HspSession> {
+    const settle = process.env.TABULA_SETTLE_CHAIN ? makeClients(pickChain(process.env.TABULA_SETTLE_CHAIN)) : c;
+    const settleToken = getAddress((process.env.TABULA_SETTLE_TOKEN as Address | undefined) ?? d.token);
+    const mode =
+      process.env.TABULA_SETTLE === 'receipt' || settle.chain.id !== c.chain.id || settleToken !== getAddress(d.token) ? 'receipt' : 'box';
     const mcp = new McpClient(HSP_MCP_URL);
     const info = await mcp.initialize();
     const tools = await mcp.listTools();
@@ -155,13 +200,13 @@ export class HspSession {
     if (missing.length) throw new Error(`HSP MCP is missing tools: ${missing.join(', ')}`);
     const cfg = await mcp.call('get_chain_config', {});
     keep(c.chain.id, 'chain-config.json', cfg);
-    const token = findToken(cfg, d.token, c.chain.id);
+    const token = findToken(cfg, settleToken, settle.chain.id);
     if (!token)
       throw new Error(
-        `HSP does not list the ledger token ${d.token} on chain ${c.chain.id}; deploy the ledger with SETTLEMENT_TOKEN set to an HSP token (see demo/hsp/${c.chain.id}/chain-config.json)`,
+        `HSP does not list ${settleToken} on chain ${settle.chain.id}; deploy the ledger with SETTLEMENT_TOKEN set to an HSP token, or pay elsewhere with TABULA_SETTLE_CHAIN and TABULA_SETTLE_TOKEN (see demo/hsp/${c.chain.id}/chain-config.json)`,
       );
     if (token.protocol !== 'eip3009') throw new Error(`token protocol ${token.protocol} not supported by this rail yet`);
-    const s = new HspSession(mcp, c, d, token);
+    const s = new HspSession(mcp, c, d, settle, token, mode);
     s.called.add('get_chain_config');
     return s;
   }
@@ -186,11 +231,31 @@ export class SettlementAgent {
   readonly hsp: HspSession;
   readonly L: LedgerView;
   readonly me: Address;
+  private readonly key: Hex;
 
   constructor(hsp: HspSession, L: LedgerView, creditorKey: Hex) {
     this.hsp = hsp;
     this.L = L;
+    this.key = creditorKey;
     this.me = privateKeyToAccount(creditorKey).address;
+  }
+
+  /**
+   * Receipt mode: after HSP reports the payment, check on the chain HSP paid on that the
+   * transfer from the debtor reached this company's payout address, then book it on the
+   * ledger. Only this company (the creditor) can do that, and only for what it is owed.
+   */
+  async confirmReceipt(legId: bigint, p: Payment): Promise<SendResult & { booked: bigint; paymentTx: Hex }> {
+    const leg = await this.L.getLeg(legId);
+    const payout = (await this.L.member(this.me)).payout;
+    const owed = leg.amount - leg.paid;
+    const transfer = await findTransfer(this.hsp, p.txHash, leg.debtor, payout);
+    if (!transfer) throw new Error(`leg ${legId}: no transfer of ${this.hsp.token.address} from ${leg.debtor} to ${payout} found on chain ${this.hsp.settle.chain.id}`);
+    if (transfer.value < owed) throw new Error(`leg ${legId}: received ${transfer.value}, owed ${owed}; not confirming a short payment`);
+    const rid = p.requestId ?? '';
+    const ref = rid.length <= 32 ? stringToHex(rid, { size: 32 }) : keccak256(stringToHex(rid));
+    const r = await send(this.hsp.c, this.key, this.hsp.d.ledger, ledgerAbi, 'confirmPaid', [legId, owed, BigInt(this.hsp.settle.chain.id), transfer.tx, ref]);
+    return { ...r, booked: owed, paymentTx: transfer.tx };
   }
 
   /**
@@ -202,7 +267,7 @@ export class SettlementAgent {
     const leg = await this.L.getLeg(legId);
     if (getAddress(leg.creditor) !== this.me) throw new Error(`leg ${legId} is owed to ${leg.creditor}, not ${this.me}`);
     const t = this.hsp.token;
-    const payTo = override?.payTo ?? (await this.L.settlementAddress(legId));
+    const payTo = override?.payTo ?? (await this.hsp.payToFor(this.L, legId, leg.creditor)).payTo;
     const amount = override?.amount ?? leg.amount - leg.paid;
     const value = formatUnits(amount, t.decimals);
     const id = `tabula-leg-${legId}-${toHex(randomBytes(4)).slice(2)}`;
@@ -258,7 +323,7 @@ export class PaymentAgent {
     const t = this.hsp.token;
     const order = await this.hsp.call('get_order', { flow_id: terms.flowId }, `get-${terms.requestId}.json`);
     const leg = await this.L.getLeg(terms.legId);
-    const box = await this.L.settlementAddress(terms.legId);
+    const { payTo: box, what } = await this.hsp.payToFor(this.L, terms.legId, leg.creditor);
     const owed = leg.amount - leg.paid;
     const p: string[] = [];
     if (leg.status !== 1 && leg.status !== 3) p.push(`leg is not open (status ${leg.status})`);
@@ -268,9 +333,9 @@ export class PaymentAgent {
     const methods = (order?.method_data ?? []) as Record<string, unknown>[];
     if (methods.length !== 1) p.push(`${methods.length} payment methods, expected 1`);
     const m = methods[0] ?? {};
-    if (!same(m.pay_to, box)) p.push(`pay_to ${m.pay_to} is not the leg's settlement address ${box}`);
-    if (Number(m.chain_id) !== this.hsp.c.chain.id) p.push(`chain ${m.chain_id}, ledger is on ${this.hsp.c.chain.id}`);
-    if (!same(m.contract_address, this.hsp.d.token)) p.push(`token ${m.contract_address}, ledger settles in ${this.hsp.d.token}`);
+    if (!same(m.pay_to, box)) p.push(`pay_to ${m.pay_to} is not ${what} ${box}`);
+    if (Number(m.chain_id) !== this.hsp.settle.chain.id) p.push(`chain ${m.chain_id}, legs settle on ${this.hsp.settle.chain.id}`);
+    if (!same(m.contract_address, this.hsp.token.address)) p.push(`token ${m.contract_address}, legs settle in ${this.hsp.token.address}`);
     const usd = order?.payment_amount;
     let asked = -1n;
     try {
@@ -314,8 +379,8 @@ export class PaymentAgent {
     if (!same(prep.pay_to, box)) p.push(`pay_to ${prep.pay_to} != ${box}`);
     if (!same(prep.payer, payer)) p.push(`payer ${prep.payer} != ${payer}`);
     if (e.primaryType !== 'TransferWithAuthorization') p.push(`primaryType ${e.primaryType}`);
-    if (!same(e.domain.verifyingContract, this.hsp.d.token)) p.push(`token ${e.domain.verifyingContract}`);
-    if (Number(e.domain.chainId) !== this.hsp.c.chain.id) p.push(`chainId ${e.domain.chainId}`);
+    if (!same(e.domain.verifyingContract, this.hsp.token.address)) p.push(`token ${e.domain.verifyingContract}`);
+    if (Number(e.domain.chainId) !== this.hsp.settle.chain.id) p.push(`chainId ${e.domain.chainId}`);
     if (!same(e.message.to, box)) p.push(`authorization to ${e.message.to}`);
     if (!same(e.message.from, payer)) p.push(`authorization from ${e.message.from}`);
     const value = BigInt(e.message.value);
@@ -326,7 +391,7 @@ export class PaymentAgent {
 
     await confirm([
       `leg ${terms.legId}, HSP request ${terms.requestId}`,
-      `recipient (leg settlement address): ${box}`,
+      `recipient (${this.hsp.mode === 'box' ? 'leg settlement address' : 'creditor payout       '}): ${box}`,
       `payer (company treasury):           ${payer}`,
       `token_total_raw:                    ${value} (leg ${owed}, fee ${value - owed})`,
       `quote expires:                      ${prep.quote_expires_at}`,

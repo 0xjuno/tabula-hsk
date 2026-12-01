@@ -51,6 +51,7 @@ jobs:
           PORT=8548 HSP_PORT=4902 FAKE_HSP_FEE=2000000 EXPECT=fail bash agents/scripts/hsp-rail-local.sh
           PORT=8549 HSP_PORT=4903 FAKE_HSP_TAMPER=to EXPECT=fail bash agents/scripts/hsp-rail-local.sh
           PORT=8550 HSP_PORT=4904 FAKE_HSP_TAMPER=value EXPECT=fail bash agents/scripts/hsp-rail-local.sh
+          PORT=8551 HSP_PORT=4905 FAKE_HSP_FEE=41 TABULA_SETTLE=receipt bash agents/scripts/hsp-rail-local.sh
 
       - name: MCP server smoke test
         working-directory: agents

@@ -153,9 +153,9 @@ async function setup() {
     if (d.tokenIsMock && (await L.tokenBalance(owner)) < usd(200 * scale)) {
       await tx(co.owner, d.token, tokenAbi, 'mint', [owner, usd(300 * scale)], `${co.label} treasury gets test dollars`);
     }
-    if (!d.tokenIsMock && (await L.tokenBalance(owner)) < usd(100 * scale)) {
+    if ((!d.tokenIsMock || hspGw?.hsp.mode === 'receipt') && (await moneyOf(owner)) < usd(100 * scale)) {
       // real settlement token (HSP test USDC): cannot be minted, the treasury must hold it already
-      throw new Error(`${co.label} treasury ${owner} holds ${fmt(await L.tokenBalance(owner))}; needs ${fmt(usd(100 * scale))} of ${d.token}`);
+      throw new Error(`${co.label} treasury ${owner} holds ${fmt(await moneyOf(owner))}; needs ${fmt(usd(100 * scale))} of ${moneyToken()}`);
     }
   }
   for (const co of COMPANIES) {
@@ -197,6 +197,33 @@ async function trade(buyer: Agent, seller: Agent, units: number, note = ''): Pro
   return out;
 }
 
+// Money balances live where payments land: the ledger token, or in receipt mode the token HSP
+// pays with on the chain it pays on.
+const moneyToken = () => (hspGw?.hsp.mode === 'receipt' ? hspGw.hsp.token.address : d.token);
+async function moneyOf(a: Address): Promise<bigint> {
+  if (hspGw?.hsp.mode !== 'receipt') return L.tokenBalance(a);
+  const s = hspGw.hsp.settle;
+  return (await s.pub.readContract({ address: hspGw.hsp.token.address, abi: tokenAbi, functionName: 'balanceOf', args: [a] })) as bigint;
+}
+
+// Book a payment on the ledger. Box mode: anyone (here the keeper) calls collect and the ledger
+// reads the deposit address. Receipt mode: the creditor's agent checks the transfer on the
+// chain HSP paid on and confirms it; nobody else can.
+async function book(legId: bigint, p: Payment, creditor: Role) {
+  if (hspGw?.hsp.mode !== 'receipt') {
+    await tx('DEPLOYER', d.ledger, ledgerAbi, 'collect', [legId], `collect leg ${legId} into ${company(creditor)}`);
+    return;
+  }
+  const r = await hspGw.creditorAgent(keys[creditor]).confirmReceipt(legId, p);
+  step('tx', {
+    label: `${company(creditor)} confirms leg ${legId} paid (HSP ${p.requestId}, chain ${hspGw.hsp.settle.chain.id} tx ${r.paymentTx})`,
+    from: creditor, fn: 'confirmPaid', txHash: r.hash, ok: r.ok, gasUsed: r.receipt.gasUsed.toString(),
+    paymentChainId: hspGw.hsp.settle.chain.id, paymentTx: r.paymentTx, paymentExplorer: explorerTx(hspGw.hsp.settle.chain, r.paymentTx),
+  });
+  log(`        ${company(creditor)} confirms receipt on the ledger  ${sh(r.hash)}`);
+  if (!r.ok) throw new Error(`confirmPaid for leg ${legId} failed: ${r.error}`);
+}
+
 // HSP rail only: the company owed a leg sends dishonest terms (its own wallet instead of the
 // leg's deposit address, then double the amount). The paying company's agent must refuse
 // both before it signs anything, and the deposit address must stay empty.
@@ -205,12 +232,16 @@ async function tamperedTerms(legId: bigint) {
   const leg = await L.getLeg(legId);
   const debtor = COMPANIES.find((x) => addr(x.owner) === leg.debtor)!;
   const creditor = COMPANIES.find((x) => addr(x.owner) === leg.creditor)!;
-  const box = await L.settlementAddress(legId);
-  const before = await L.tokenBalance(box);
+  const { payTo: box } = await hspGw!.hsp.payToFor(L, legId, leg.creditor);
+  const before = await moneyOf(box);
   const issuer = hspGw!.creditorAgent(keys[creditor.owner]);
   const payer = hspGw!.paymentAgent(keys[debtor.owner]);
   const attempts = [
-    { name: `pay_to is ${company(creditor.owner)}'s own wallet`, override: { payTo: addr(creditor.owner), note: 'tampered pay_to' } },
+    // box mode: the creditor's own wallet instead of the deposit address; receipt mode, where
+    // the creditor's payout is correct: its selling agent's wallet instead
+    hspGw!.hsp.mode === 'box'
+      ? { name: `pay_to is ${company(creditor.owner)}'s own wallet`, override: { payTo: addr(creditor.owner), note: 'tampered pay_to' } }
+      : { name: `pay_to is ${company(creditor.owner)}'s agent wallet`, override: { payTo: addr(creditor.agent), note: 'tampered pay_to' } },
     { name: 'amount is doubled', override: { amount: (leg.amount - leg.paid) * 2n, note: 'tampered amount' } },
   ];
   log(`  ${company(creditor.owner)} sends ${company(debtor.owner)} two dishonest HSP orders for leg ${legId}`);
@@ -229,7 +260,7 @@ async function tamperedTerms(legId: bigint) {
       step('refused-terms', { legId: legId.toString(), tamper: a.name, requestId: terms.requestId, flowId: terms.flowId, reason: e.message });
     }
   }
-  const after = await L.tokenBalance(box);
+  const after = await moneyOf(box);
   expect('tampered HSP terms refused before signing', refused === attempts.length && after === before, `${refused}/${attempts.length}, box ${before} -> ${after}`);
 }
 
@@ -248,17 +279,18 @@ async function settleCycle(gw: SettlementGateway, cycleId: bigint, payNow: (debt
     const co = COMPANIES.find((x) => addr(x.owner) === leg.debtor)!;
     const cr = COMPANIES.find((x) => addr(x.owner) === leg.creditor)!;
     step('leg', { legId: id.toString(), debtor: co.label, creditor: cr.label, amount: leg.amount.toString(), due: leg.due.toString(), settlementAddress: box });
-    log(`  leg ${id}  ${company(co.owner)} → ${company(cr.owner)}  ${fmt(leg.amount)}  deposit address ${sh(box)}`);
+    const where = hspGw?.hsp.mode === 'receipt' ? `paid to ${company(cr.owner)} directly` : `deposit address ${sh(box)}`;
+    log(`  leg ${id}  ${company(co.owner)} → ${company(cr.owner)}  ${fmt(leg.amount)}  ${where}`);
     if (!payNow(leg.debtor)) continue;
     const p = await gw.payLeg(id, keys[co.owner], keys[cr.owner]);
     payments.push(p);
     step('payment', {
-      legId: id.toString(), rail: p.rail, payer: co.label, payTo: box, amount: p.amount.toString(), status: p.status, reference: p.reference, txHash: p.txHash,
+      legId: id.toString(), rail: p.rail, payer: co.label, payTo: p.payTo, amount: p.amount.toString(), status: p.status, reference: p.reference, txHash: p.txHash,
       hspRequestId: p.requestId, hspFlowId: p.flowId, attributionVerified: p.attributionVerified, seconds: p.seconds, timeline: p.timeline,
     });
     const took = p.seconds !== undefined ? ` in ${p.seconds}s` : '';
     log(`        paid via ${p.rail}: ${p.status}${took}  ${p.txHash ? sh(p.txHash) : (p.reference ?? '').slice(0, 40)}`);
-    await tx('DEPLOYER', d.ledger, ledgerAbi, 'collect', [id], `collect leg ${id} into ${cr.label}`);
+    await book(id, p, cr.owner);
   }
   return { cy, legIds, payments };
 }
@@ -275,7 +307,9 @@ async function main() {
     const { HspGateway, HSP_MCP_URL, MERCHANT_NAME } = await import('./hsp.ts');
     hspGw = await HspGateway.connect(c, d);
     gw = hspGw;
-    result.hsp = { server: new URL(HSP_MCP_URL).host, merchantName: MERCHANT_NAME, token: hspGw.hsp.token.address, network: hspGw.hsp.token.network };
+    const h = hspGw.hsp;
+    result.hsp = { server: new URL(HSP_MCP_URL).host, merchantName: MERCHANT_NAME, mode: h.mode, paymentChainId: h.settle.chain.id, token: h.token.address, network: h.token.network };
+    log(`HSP: ${h.mode === 'box' ? 'pays into each leg' : 'pays creditors directly'} on ${h.settle.chain.name}, ${h.token.coin} ${sh(h.token.address)}`);
   }
 
   await setup();
@@ -286,7 +320,7 @@ async function main() {
   log('\n[1] twelve purchases on credit');
   await freshCycle(isLocal ? 60n : 90n);
   const cycle1 = await L.currentCycle();
-  const treasuryBefore = await Promise.all(COMPANIES.map((co) => L.tokenBalance(addr(co.owner))));
+  const treasuryBefore = await Promise.all(COMPANIES.map((co) => moneyOf(addr(co.owner))));
   for (const [b, s, u] of TWELVE) await trade(b, s, u);
   for (const co of COMPANIES) {
     log(`  ${co.label}: exposure ${fmt(await L.exposureOf(addr(co.owner)))} of ${fmt(await L.creditLimit(addr(co.owner)))}, agent wallet ${fmt(await L.tokenBalance(addr(co.agent)))}`);
@@ -303,7 +337,7 @@ async function main() {
   // ---- 3. cycle closes, nets, two payments settle it
   log('\n[3] clearing: net and settle');
   const s1 = await settleCycle(gw, cycle1, () => true, { tamper: true });
-  const treasuryAfter = await Promise.all(COMPANIES.map((co) => L.tokenBalance(addr(co.owner))));
+  const treasuryAfter = await Promise.all(COMPANIES.map((co) => moneyOf(addr(co.owner))));
   const prefund = TWELVE.reduce((acc, [, , u]) => acc + usd(u * unit), 0n);
   const summary = {
     trades: Number(s1.cy.charges),
@@ -312,7 +346,7 @@ async function main() {
     netMoved: s1.cy.netMoved.toString(),
     prefundWithoutCredit: prefund.toString(),
     prefundWithTabula: '0',
-    agentWalletsHeld: (await Promise.all(COMPANIES.map((co) => L.tokenBalance(addr(co.agent))))).map(String),
+    agentWalletsHeld: (await Promise.all(COMPANIES.map((co) => moneyOf(addr(co.agent))))).map(String),
     treasuryChange: COMPANIES.map((co, i) => ({ company: co.label, change: (treasuryAfter[i] - treasuryBefore[i]).toString() })),
   };
   result.summary = summary;
@@ -353,7 +387,7 @@ async function main() {
     const leg = await L.getLeg(legC);
     const p = await gw.payLeg(legC, keys.OWNER_C, keys[COMPANIES.find((x) => addr(x.owner) === leg.creditor)!.owner]);
     step('payment', { legId: legC.toString(), rail: p.rail, payer: 'Company C', amount: p.amount.toString(), status: p.status, reference: p.reference, txHash: p.txHash, hspRequestId: p.requestId, seconds: p.seconds, late: true });
-    await tx('DEPLOYER', d.ledger, ledgerAbi, 'collect', [legC], `collect late leg ${legC}`);
+    await book(legC, p, COMPANIES.find((x) => addr(x.owner) === leg.creditor)!.owner);
     const after = await L.member(addr('OWNER_C'));
     log(`  Company C frozen: ${after.frozen}, late ${after.lateLegs}, flags ${after.overdueFlags}, new limit ${fmt(await L.creditLimit(addr('OWNER_C')))}`);
     result.overdue = { legId: legC.toString(), frozenAfterFlag: mC.frozen, frozenAfterPay: after.frozen, limitAfter: (await L.creditLimit(addr('OWNER_C'))).toString() };
