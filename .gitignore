@@ -19,9 +19,11 @@ agents/.state/
 *.log
 deployments/31337.json
 deployments/31337-rail.json
+deployments/31337-local.json
 demo/results/local-*.json
 # rehearsals on a local fork of a public chain are not evidence
 deployments/*-fork.json
 demo/results/*-fork-*.json
 dashboard/config.json
 demo/hsp/31337/
+dashboard/config.local.json

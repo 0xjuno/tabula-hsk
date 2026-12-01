@@ -1,0 +1,15 @@
+{
+  "name": "tabula-hsk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tabula: a shared tab for agents from different companies, netted every cycle and settled through HSP.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "postinstall": "npm ci --prefix agents --no-audit --no-fund",
+    "demo": "node agents/scripts/run-local.mjs",
+    "test": "forge test && npm run check --prefix agents"
+  }
+}

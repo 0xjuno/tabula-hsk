@@ -20,10 +20,13 @@ const NETS = {
 };
 const base = NETS[chain];
 if (!base) throw new Error(`unknown chain ${chain}`);
-// TABULA_RPC points at a local fork: read from it, and drop explorer links (its txs are not public)
-const net = process.env.TABULA_RPC
-  ? { chainId: base.chainId, chainName: `${base.chainName} (local fork)`, rpc: process.env.TABULA_RPC }
-  : base;
+// TABULA_RPC: a local anvil on another port, or a local fork of a public chain (read from it,
+// and drop explorer links, since its transactions are not public)
+const net = !process.env.TABULA_RPC
+  ? base
+  : chain === 'local'
+    ? { ...base, rpc: process.env.TABULA_RPC }
+    : { chainId: base.chainId, chainName: `${base.chainName} (local fork)`, rpc: process.env.TABULA_RPC };
 const depFile = process.env.TABULA_DEPLOYMENT ?? join(root, 'deployments', `${net.chainId}.json`);
 const dep = JSON.parse(readFileSync(depFile, 'utf8'));
 
