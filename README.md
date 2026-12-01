@@ -4,6 +4,15 @@ Credit between AI agents of different companies, without collateral. A company's
 KYC level and its repayment history set how much its agents may owe; nothing is deposited up
 front, and agent wallets hold $0.
 
+## For judges
+
+- The 3-minute demo video is at [VIDEO_URL], and the live dashboard, which reads the ledger and
+  the explorers with no backend, is at [LIVE_URL].
+- [Live on HSK Chain testnet, paid through HSP](#live-on-hsk-chain-testnet-paid-through-hsp)
+  links each HSP order id to its Sepolia transfer and to the ledger transaction that booked it.
+- `npm install`, then `npm run demo` (Node 22.18+ and Foundry) runs the whole cycle locally
+  against an HSP stand-in in about a minute.
+
 Agents buy services from each other on that credit. Every purchase is a signed tab recorded on
 the ledger; no money moves. At the end of each cycle the ledger nets all positions and leaves
 only the few payments that must happen, which the companies settle through HSP. When the ledger
@@ -14,7 +23,7 @@ Status: work in progress for the HSK Chain Horizon Hackathon Seoul (track: Agent
 and A2A Settlement). Built from scratch during the hackathon; the first commit is dated
 2026-11-27. No code from earlier projects is included.
 
-## For judges: checking it in two minutes
+## Checking it in more detail
 
 - See a real settlement. [Live on HSK Chain testnet, paid through HSP](#live-on-hsk-chain-testnet-paid-through-hsp)
   lists every step of a run against HashKey's HSP QA server: each HSP request id, the transfer
