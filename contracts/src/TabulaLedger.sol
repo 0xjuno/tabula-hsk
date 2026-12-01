@@ -13,7 +13,8 @@ import {SettlementBox} from "./SettlementBox.sol";
 ///
 /// Members are companies that hold an approved HSK Chain KYC SBT. Each member authorizes
 /// the agents (signing keys or ERC-1271 wallets) that buy and sell on its behalf; the agent
-/// countersigns the binding.
+/// countersigns the binding, and the member sets how much that agent may buy per cycle, so
+/// a stolen agent key costs at most that cap, not the company's whole credit line.
 ///
 /// 1. Trade on credit: a buyer agent signs an EIP-712 Tab for a service; the seller submits
 ///    it. The ledger records a payable for the buyer's member and a receivable for the
@@ -25,6 +26,9 @@ import {SettlementBox} from "./SettlementBox.sol";
 /// 4. Settlement: each leg has its own deposit address (a CREATE2 SettlementBox). The debtor
 ///    pays that address through HSP; anyone can then call collect() and the ledger verifies
 ///    the payment from the box balance and forwards it to the creditor.
+///    When the payment cannot land in the box (HSP settled it on another chain, or straight
+///    to the creditor), the creditor itself confirms it with confirmPaid(). Only the creditor
+///    of a leg can do that, so a member can only ever mark its own receivable as received.
 /// 5. Overdue: a leg unpaid after its due time can be flagged by anyone. The debtor member is
 ///    frozen (no new purchases) until every overdue leg is paid, and its limit is halved per
 ///    flag, permanently.
@@ -117,6 +121,11 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
     mapping(address agent => address member) public agentOf;
     mapping(address agent => mapping(uint256 nonce => bool)) public nonceUsed;
     mapping(address agent => uint256) public bindingNonce;
+    /// @notice Most an agent may buy in one cycle, set by its member.
+    mapping(address agent => uint256) public agentCap;
+    mapping(uint64 cycleId => mapping(address agent => uint256)) public agentSpent;
+    /// @notice External payments a creditor already confirmed, per chain id and transaction.
+    mapping(uint256 chainId => mapping(bytes32 paymentTx => bool)) public paymentConfirmed;
 
     mapping(uint64 cycleId => Cycle) internal _cycles;
     mapping(uint64 cycleId => address[]) internal _participants;
@@ -134,6 +143,7 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
     event MemberJoined(address indexed member, uint8 kycLevel);
     event AgentAuthorized(address indexed member, address indexed agent);
     event AgentRevoked(address indexed member, address indexed agent);
+    event AgentCapSet(address indexed member, address indexed agent, uint256 cap);
     event PayoutChanged(address indexed member, address payout);
     event ChargeRecorded(
         uint64 indexed cycle,
@@ -161,6 +171,9 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
     event LegSettled(uint256 indexed legId, bool onTime);
     event LegOverdue(uint256 indexed legId, address indexed debtor);
     event ExcessRefunded(uint256 indexed legId, address to, uint256 amount);
+    event PaymentConfirmed(
+        uint256 indexed legId, address indexed creditor, uint256 amount, uint256 chainId, bytes32 paymentTx, bytes32 ref
+    );
     event MemberFrozen(address indexed member);
     event MemberUnfrozen(address indexed member);
 
@@ -188,6 +201,9 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
     error LegNotOpen(uint256 legId);
     error ZeroAddress();
     error BadConfig();
+    error AgentCapExceeded(address agent, uint256 spent, uint256 cap);
+    error NotCreditor(uint256 legId, address caller);
+    error PaymentAlreadyConfirmed(uint256 chainId, bytes32 paymentTx);
 
     // ----------------------------------------------------------- constructor
 
@@ -230,21 +246,34 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
 
     /// @notice Bind an agent to the calling member. The agent must consent by signing an
     /// EIP-712 AgentBinding (ECDSA or ERC-1271), so nobody can bind someone else's agent
-    /// and collect the receivables of its sales.
-    function authorizeAgent(address agent, bytes calldata agentSignature) external {
+    /// and collect the receivables of its sales. `cap` is the most this agent may buy in one
+    /// cycle; the member's own credit limit still applies on top.
+    function authorizeAgent(address agent, uint256 cap, bytes calldata agentSignature) external {
         if (!members[msg.sender].joined) revert NotMember(msg.sender);
         if (agent == address(0)) revert ZeroAddress();
         if (agentOf[agent] != address(0)) revert AgentTaken(agent);
+        if (cap == 0) revert BadAmount();
         bytes32 digest = hashBinding(msg.sender, agent, bindingNonce[agent]);
         if (!SignatureChecker.isValidSignatureNow(agent, digest, agentSignature)) revert BadSignature();
         bindingNonce[agent] += 1;
         agentOf[agent] = msg.sender;
+        agentCap[agent] = cap;
         emit AgentAuthorized(msg.sender, agent);
+        emit AgentCapSet(msg.sender, agent, cap);
+    }
+
+    /// @notice Raise or lower an agent's per-cycle cap. Takes effect on the next purchase.
+    function setAgentCap(address agent, uint256 cap) external {
+        if (agentOf[agent] != msg.sender) revert NotYourAgent(agent);
+        if (cap == 0) revert BadAmount();
+        agentCap[agent] = cap;
+        emit AgentCapSet(msg.sender, agent, cap);
     }
 
     function revokeAgent(address agent) external {
         if (agentOf[agent] != msg.sender) revert NotYourAgent(agent);
         delete agentOf[agent];
+        delete agentCap[agent];
         emit AgentRevoked(msg.sender, agent);
     }
 
@@ -271,12 +300,16 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
 
     /// @notice Record a purchase on credit. Usually submitted by the seller agent after the
     /// buyer agent signed the Tab. Reverts (on chain, visible in the explorer) when the buyer
-    /// is frozen, not KYC approved, or would exceed its credit limit.
+    /// is frozen, not KYC approved, would exceed its credit limit, or the buyer agent would
+    /// exceed its per-cycle cap.
     function recordCharge(Tab calldata t, bytes calldata signature) external nonReentrant returns (uint64 cycleId) {
         (address buyer, address seller) = _checkTab(t, signature);
         _rollCycle();
         cycleId = currentCycle();
         _checkCredit(cycleId, buyer, seller, t.amount);
+        uint256 spent = agentSpent[cycleId][t.buyerAgent] + t.amount;
+        if (spent > agentCap[t.buyerAgent]) revert AgentCapExceeded(t.buyerAgent, spent, agentCap[t.buyerAgent]);
+        agentSpent[cycleId][t.buyerAgent] = spent;
         _book(cycleId, buyer, seller, t);
     }
 
@@ -458,28 +491,7 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
         uint256 remaining = uint256(L.amount) - L.paid;
         uint256 take = bal < remaining ? bal : remaining;
         uint256 excess = bal - take;
-
-        Member storage d = members[L.debtor];
-        bool settledNow;
-        bool onTime;
-        if (take > 0) {
-            L.paid += uint128(take);
-            d.outstanding -= uint128(take);
-            if (L.paid == L.amount) {
-                settledNow = true;
-                onTime = L.status == LegStatus.Open && block.timestamp <= L.due;
-                if (onTime) d.onTimeLegs += 1;
-                else d.lateLegs += 1;
-                if (L.status == LegStatus.Overdue) {
-                    d.overdueOpen -= 1;
-                    if (d.overdueOpen == 0) {
-                        d.frozen = false;
-                        emit MemberUnfrozen(L.debtor);
-                    }
-                }
-                L.status = LegStatus.Paid;
-            }
-        }
+        (bool settledNow, bool onTime) = _applyPayment(L, take);
 
         if (box.code.length == 0) {
             new SettlementBox{salt: bytes32(legId)}();
@@ -490,10 +502,59 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
             if (settledNow) emit LegSettled(legId, onTime);
         }
         if (excess > 0) {
-            SettlementBox(box).sweep(token, d.payout, excess);
-            emit ExcessRefunded(legId, d.payout, excess);
+            address refundTo = members[L.debtor].payout;
+            SettlementBox(box).sweep(token, refundTo, excess);
+            emit ExcessRefunded(legId, refundTo, excess);
         }
         moved = bal;
+    }
+
+    /// @dev Book `take` against a leg: lower the debtor's outstanding, and once the leg is fully
+    /// paid count it as on time or late and lift the freeze if it was the last overdue leg.
+    function _applyPayment(Leg storage L, uint256 take) internal returns (bool settledNow, bool onTime) {
+        if (take == 0) return (false, false);
+        Member storage d = members[L.debtor];
+        L.paid += uint128(take);
+        d.outstanding -= uint128(take);
+        if (L.paid == L.amount) {
+            settledNow = true;
+            onTime = L.status == LegStatus.Open && block.timestamp <= L.due;
+            if (onTime) d.onTimeLegs += 1;
+            else d.lateLegs += 1;
+            if (L.status == LegStatus.Overdue) {
+                d.overdueOpen -= 1;
+                if (d.overdueOpen == 0) {
+                    d.frozen = false;
+                    emit MemberUnfrozen(L.debtor);
+                }
+            }
+            L.status = LegStatus.Paid;
+        }
+    }
+
+    /// @notice The creditor of a leg confirms a payment that did not go through the leg's
+    /// settlement address: an HSP payment settled on another chain, or paid straight to the
+    /// creditor. `paymentTx` is the payment transaction on `chainId` and `ref` the HSP payment
+    /// request id (or any reference). Each (chainId, paymentTx) can be confirmed once.
+    /// Only the creditor may call this, and it can only lower what is owed to itself, so the
+    /// ledger trusts nobody new. Anything above the open amount is ignored.
+    function confirmPaid(uint256 legId, uint256 amount, uint256 chainId, bytes32 paymentTx, bytes32 ref)
+        external
+        nonReentrant
+    {
+        if (legId >= _legs.length) revert UnknownLeg(legId);
+        Leg storage L = _legs[legId];
+        if (msg.sender != L.creditor) revert NotCreditor(legId, msg.sender);
+        if (L.status != LegStatus.Open && L.status != LegStatus.Overdue) revert LegNotOpen(legId);
+        if (amount == 0 || paymentTx == bytes32(0)) revert BadAmount();
+        if (paymentConfirmed[chainId][paymentTx]) revert PaymentAlreadyConfirmed(chainId, paymentTx);
+        paymentConfirmed[chainId][paymentTx] = true;
+        uint256 remaining = uint256(L.amount) - L.paid;
+        uint256 take = amount < remaining ? amount : remaining;
+        (bool settledNow, bool onTime) = _applyPayment(L, take);
+        emit PaymentConfirmed(legId, msg.sender, take, chainId, paymentTx, ref);
+        emit LegPayment(legId, take, L.paid);
+        if (settledNow) emit LegSettled(legId, onTime);
     }
 
     /// @notice Flag a leg that is still unpaid after its due time. Freezes the debtor.

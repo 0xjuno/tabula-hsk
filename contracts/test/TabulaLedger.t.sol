@@ -32,6 +32,7 @@ contract TabulaLedgerTest is Test {
     uint64 constant CYCLE = 1 hours;
     uint64 constant WINDOW = 30 minutes;
     uint256 constant U = 1e6; // one dollar
+    uint256 constant NO_CAP = type(uint128).max; // agent cap that never binds
 
     // members (companies)
     address ownerA = makeAddr("ownerA");
@@ -87,7 +88,7 @@ contract TabulaLedgerTest is Test {
 
     /// caller must already be pranked as `owner`
     function _bind(address owner, uint256 agentKey) internal {
-        ledger.authorizeAgent(vm.addr(agentKey), _bindingSig(owner, agentKey));
+        ledger.authorizeAgent(vm.addr(agentKey), NO_CAP, _bindingSig(owner, agentKey));
     }
 
     function _tab(address buyerAgent, address sellerAgent, uint256 amount)
@@ -178,12 +179,12 @@ contract TabulaLedgerTest is Test {
         address stranger = makeAddr("stranger");
         vm.prank(stranger);
         vm.expectRevert(abi.encodeWithSelector(TabulaLedger.NotMember.selector, stranger));
-        ledger.authorizeAgent(address(0x1234), "");
+        ledger.authorizeAgent(address(0x1234), NO_CAP, "");
 
         bytes memory sigA = _bindingSig(ownerB, kA);
         vm.prank(ownerB);
         vm.expectRevert(abi.encodeWithSelector(TabulaLedger.AgentTaken.selector, agentA));
-        ledger.authorizeAgent(agentA, sigA);
+        ledger.authorizeAgent(agentA, NO_CAP, sigA);
 
         vm.prank(ownerB);
         vm.expectRevert(abi.encodeWithSelector(TabulaLedger.NotYourAgent.selector, agentA));
@@ -207,16 +208,16 @@ contract TabulaLedgerTest is Test {
         bytes memory forged = _bindingSig(ownerB, kB); // wrong signer
         vm.prank(ownerB);
         vm.expectRevert(TabulaLedger.BadSignature.selector);
-        ledger.authorizeAgent(agentNew, forged);
+        ledger.authorizeAgent(agentNew, NO_CAP, forged);
 
         // a signature for member A cannot be used by member B
         bytes memory forA = _bindingSig(ownerA, kNew);
         vm.prank(ownerB);
         vm.expectRevert(TabulaLedger.BadSignature.selector);
-        ledger.authorizeAgent(agentNew, forA);
+        ledger.authorizeAgent(agentNew, NO_CAP, forA);
 
         vm.prank(ownerA);
-        ledger.authorizeAgent(agentNew, forA);
+        ledger.authorizeAgent(agentNew, NO_CAP, forA);
         assertEq(ledger.agentOf(agentNew), ownerA);
 
         // after a revoke the old binding cannot be replayed (nonce moved on)
@@ -224,7 +225,7 @@ contract TabulaLedgerTest is Test {
         ledger.revokeAgent(agentNew);
         vm.prank(ownerA);
         vm.expectRevert(TabulaLedger.BadSignature.selector);
-        ledger.authorizeAgent(agentNew, forA);
+        ledger.authorizeAgent(agentNew, NO_CAP, forA);
     }
 
     function test_limitsByKycLevel() public {
@@ -280,7 +281,7 @@ contract TabulaLedgerTest is Test {
         address agentA2 = vm.addr(0xA2);
         bytes memory b2 = _bindingSig(ownerA, 0xA2);
         vm.prank(ownerA);
-        ledger.authorizeAgent(agentA2, b2);
+        ledger.authorizeAgent(agentA2, NO_CAP, b2);
         TabulaLedger.Tab memory s = _tab(agentA, agentA2, 5 * U);
         bytes memory ssig = _sign(kA, s);
         vm.expectRevert(abi.encodeWithSelector(TabulaLedger.SelfDealing.selector, ownerA));
@@ -340,7 +341,7 @@ contract TabulaLedgerTest is Test {
         Wallet1271 w = new Wallet1271(vm.addr(k));
         (uint8 bv, bytes32 br, bytes32 bs) = vm.sign(k, ledger.hashBinding(ownerA, address(w), 0));
         vm.prank(ownerA);
-        ledger.authorizeAgent(address(w), abi.encodePacked(br, bs, bv));
+        ledger.authorizeAgent(address(w), NO_CAP, abi.encodePacked(br, bs, bv));
         TabulaLedger.Tab memory t = _tab(address(w), agentB, 3 * U);
         bytes memory sig = _sign(k, t);
         ledger.recordCharge(t, sig);
@@ -613,6 +614,118 @@ contract TabulaLedgerTest is Test {
     /// Netting invariants for random trades among three members:
     /// legs <= participants - 1, legs only run from net debtors to net creditors,
     /// and every member's legs add up to its net position.
+    // ------------------------------------------------------------ agent caps
+
+    function test_agentCap_limitsAStolenKeyBelowTheCompanyLine() public {
+        // A's line is 500. A binds a second agent with a 40 per cycle cap; whoever holds that
+        // key can buy 40 this cycle and nothing more, while A's other agent keeps buying.
+        uint256 kA2 = 0xA2;
+        address agentA2 = vm.addr(kA2);
+        bytes memory consent = _bindingSig(ownerA, kA2);
+        vm.prank(ownerA);
+        ledger.authorizeAgent(agentA2, 40 * U, consent);
+        assertEq(ledger.agentCap(agentA2), 40 * U);
+
+        TabulaLedger.Tab memory t1 = _tab(agentA2, agentB, 30 * U);
+        ledger.recordCharge(t1, _sign(kA2, t1));
+        TabulaLedger.Tab memory t2 = _tab(agentA2, agentC, 15 * U);
+        bytes memory s2 = _sign(kA2, t2);
+        vm.expectRevert(abi.encodeWithSelector(TabulaLedger.AgentCapExceeded.selector, agentA2, 45 * U, 40 * U));
+        ledger.recordCharge(t2, s2);
+        assertEq(ledger.agentSpent(ledger.currentCycle(), agentA2), 30 * U);
+
+        // the company line is untouched by the cap: agent A still buys 200
+        _charge(agentA, agentB, 200 * U);
+
+        // next cycle the cap resets
+        _endCycle();
+        TabulaLedger.Tab memory t3 = _tab(agentA2, agentC, 40 * U);
+        ledger.recordCharge(t3, _sign(kA2, t3));
+    }
+
+    function test_agentCap_onlyItsMemberSetsItAndRevokeClearsIt() public {
+        vm.expectRevert(abi.encodeWithSelector(TabulaLedger.NotYourAgent.selector, agentA));
+        vm.prank(ownerB);
+        ledger.setAgentCap(agentA, 1);
+
+        vm.prank(ownerA);
+        vm.expectRevert(TabulaLedger.BadAmount.selector);
+        ledger.setAgentCap(agentA, 0);
+
+        vm.prank(ownerA);
+        ledger.setAgentCap(agentA, 5 * U);
+        TabulaLedger.Tab memory t = _tab(agentA, agentB, 6 * U);
+        bytes memory sig = _sign(kA, t);
+        vm.expectRevert(abi.encodeWithSelector(TabulaLedger.AgentCapExceeded.selector, agentA, 6 * U, 5 * U));
+        ledger.recordCharge(t, sig);
+
+        vm.prank(ownerA);
+        ledger.revokeAgent(agentA);
+        assertEq(ledger.agentCap(agentA), 0);
+
+        // binding with a zero cap is refused
+        bytes memory consent = _bindingSig(ownerA, kA);
+        vm.prank(ownerA);
+        vm.expectRevert(TabulaLedger.BadAmount.selector);
+        ledger.authorizeAgent(agentA, 0, consent);
+    }
+
+    // ------------------------------------------------- creditor confirmations
+
+    function test_confirmPaid_creditorBooksAnExternalPayment() public {
+        _demoTwelve();
+        _endCycle();
+        ledger.closeCycle();
+        // leg 0: A owes C 60. HSP settled it on another chain straight to C.
+        bytes32 tx0 = keccak256("sepolia tx");
+        bytes32 ref = keccak256("hsp payment request");
+
+        vm.expectRevert(abi.encodeWithSelector(TabulaLedger.NotCreditor.selector, 0, ownerA));
+        vm.prank(ownerA);
+        ledger.confirmPaid(0, 60 * U, 11155111, tx0, ref);
+
+        vm.prank(ownerC);
+        ledger.confirmPaid(0, 25 * U, 11155111, tx0, ref);
+        assertEq(ledger.getLeg(0).paid, 25 * U);
+        assertEq(ledger.exposureOf(ownerA), 35 * U);
+
+        // the same payment cannot be booked twice
+        vm.prank(ownerC);
+        vm.expectRevert(abi.encodeWithSelector(TabulaLedger.PaymentAlreadyConfirmed.selector, 11155111, tx0));
+        ledger.confirmPaid(0, 25 * U, 11155111, tx0, ref);
+
+        // a second payment finishes the leg; anything above the open amount is ignored
+        vm.prank(ownerC);
+        ledger.confirmPaid(0, 50 * U, 11155111, keccak256("second tx"), ref);
+        assertEq(ledger.getLeg(0).paid, 60 * U);
+        assertEq(uint8(ledger.getLeg(0).status), uint8(TabulaLedger.LegStatus.Paid));
+        assertEq(ledger.exposureOf(ownerA), 0);
+        (,,, uint32 onTime,,,,) = ledger.members(ownerA);
+        assertEq(onTime, 1);
+        // no token moved through the ledger
+        assertEq(usd.balanceOf(ledger.settlementAddress(0)), 0);
+
+        vm.prank(ownerC);
+        vm.expectRevert(abi.encodeWithSelector(TabulaLedger.LegNotOpen.selector, 0));
+        ledger.confirmPaid(0, 1, 11155111, keccak256("third tx"), ref);
+    }
+
+    function test_confirmPaid_unfreezesAnOverdueDebtor() public {
+        _demoTwelve();
+        _endCycle();
+        ledger.closeCycle();
+        vm.warp(ledger.getLeg(1).due + 1);
+        ledger.flagOverdue(1);
+        assertEq(ledger.creditLimit(ownerB), 0);
+
+        vm.prank(ownerC);
+        ledger.confirmPaid(1, 40 * U, 133, keccak256("late hsp tx"), bytes32(0));
+        (, bool frozen,,, uint32 late,, uint32 open,) = ledger.members(ownerB);
+        assertFalse(frozen);
+        assertEq(late, 1);
+        assertEq(open, 0);
+    }
+
     function testFuzz_nettingConservesPositions(uint8[24] calldata pick, uint16[24] calldata amt) public {
         address[3] memory ag = [agentA, agentB, agentC];
         address[3] memory ow = [ownerA, ownerB, ownerC];

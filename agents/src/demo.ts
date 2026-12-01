@@ -70,6 +70,8 @@ const COMPANIES = [
 ] as const;
 
 const unit = 10 * scale; // dollars per unit
+// Most one agent key may buy per cycle. The demo agents buy at most $370 gross in a cycle.
+const AGENT_CAP_USD = 500;
 const agents = [
   new Agent('research-agent', keys.AGENT_A, [{ id: 'market-brief', title: 'Market brief', priceUsd: unit }], c, d),
   new Agent('translate-agent', keys.AGENT_B, [{ id: 'translate', title: 'Translation', priceUsd: unit }], c, d),
@@ -143,7 +145,9 @@ async function setup() {
         primaryType: 'AgentBinding',
         message: { member: owner, agent: agentAcct.address, nonce },
       });
-      await tx(co.owner, d.ledger, ledgerAbi, 'authorizeAgent', [agentAcct.address, consent], `${co.label} binds ${co.name}`);
+      // per-cycle cap for this agent key: above what the demo buys, below nothing the company line allows
+      const cap = usd(AGENT_CAP_USD * scale);
+      await tx(co.owner, d.ledger, ledgerAbi, 'authorizeAgent', [agentAcct.address, cap, consent], `${co.label} binds ${co.name}, cap ${fmt(cap)} per cycle`);
     }
     if (d.tokenIsMock && (await L.tokenBalance(owner)) < usd(200 * scale)) {
       await tx(co.owner, d.token, tokenAbi, 'mint', [owner, usd(300 * scale)], `${co.label} treasury gets test dollars`);
