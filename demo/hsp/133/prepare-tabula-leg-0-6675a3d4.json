@@ -1,0 +1,120 @@
+{
+  "cart_hash": "91b90a6173340e2e5b6e237ad483fadd18d56622e7222b583e2034c325e21af0",
+  "eip712": {
+    "domain": {
+      "chainId": "0xaa36a7",
+      "name": "USDC",
+      "verifyingContract": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      "version": "2"
+    },
+    "message": {
+      "from": "0x090138D9643FC9D46F2f8F787D344D16de44f2A4",
+      "nonce": "0x30a2017a64d7359890d39bc1ca4a220f203e8a83c7ab374f078f4c6414643365",
+      "to": "0xafF8070D88951De626467773DCd4dE00833686AF",
+      "validAfter": "0",
+      "validBefore": "1796097373",
+      "value": "600181"
+    },
+    "primaryType": "TransferWithAuthorization",
+    "types": {
+      "EIP712Domain": [
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "version",
+          "type": "string"
+        },
+        {
+          "name": "chainId",
+          "type": "uint256"
+        },
+        {
+          "name": "verifyingContract",
+          "type": "address"
+        }
+      ],
+      "TransferWithAuthorization": [
+        {
+          "name": "from",
+          "type": "address"
+        },
+        {
+          "name": "to",
+          "type": "address"
+        },
+        {
+          "name": "value",
+          "type": "uint256"
+        },
+        {
+          "name": "validAfter",
+          "type": "uint256"
+        },
+        {
+          "name": "validBefore",
+          "type": "uint256"
+        },
+        {
+          "name": "nonce",
+          "type": "bytes32"
+        }
+      ]
+    }
+  },
+  "pay_to": "0xafF8070D88951De626467773DCd4dE00833686AF",
+  "payer": "0x090138D9643FC9D46F2f8F787D344D16de44f2A4",
+  "payment_details_id": "81375d6b-c70d-42c2-852c-eb03685d2d5e",
+  "payment_details_total": "0.6",
+  "payment_mandate_contents": {
+    "merchant_agent": "HSP Agentic Payment",
+    "payment_details_id": "81375d6b-c70d-42c2-852c-eb03685d2d5e",
+    "payment_details_total": {
+      "amount": {
+        "currency": "USD",
+        "value": "0.6"
+      },
+      "label": "Total"
+    },
+    "payment_mandate_id": "tabula-leg-0-6675a3d4",
+    "payment_response": {
+      "details": {
+        "payment_payload": "eyJhY2NlcHRlZCI6eyJhbW91bnQiOiI2MDAxODEiLCJhc3NldCI6IjB4MWM3RDRCMTk2Q2IwQzdCMDFkNzQzRmJjNjExNmE5MDIzNzlDNzIzOCIsImV4dHJhIjp7Im5hbWUiOiJVU0RDIiwicHJvdG9jb2wiOiJlaXAzMDA5IiwidmVyc2lvbiI6IjIifSwibWF4VGltZW91dFNlY29uZHMiOjM2MDAsIm5ldHdvcmsiOiJlaXAxNTU6MTExNTUxMTEiLCJwYXlUbyI6IjB4YWZGODA3MEQ4ODk1MURlNjI2NDY3NzczRENkNGRFMDA4MzM2ODZBRiIsInNjaGVtZSI6ImV4YWN0In0sInBheWxvYWQiOnsiYXV0aG9yaXphdGlvbiI6eyJmcm9tIjoiMHgwOTAxMzhEOTY0M0ZDOUQ0NkYyZjhGNzg3RDM0NEQxNmRlNDRmMkE0Iiwibm9uY2UiOiIweDMwYTIwMTdhNjRkNzM1OTg5MGQzOWJjMWNhNGEyMjBmMjAzZThhODNjN2FiMzc0ZjA3OGY0YzY0MTQ2NDMzNjUiLCJ0byI6IjB4YWZGODA3MEQ4ODk1MURlNjI2NDY3NzczRENkNGRFMDA4MzM2ODZBRiIsInZhbGlkQWZ0ZXIiOiIwIiwidmFsaWRCZWZvcmUiOiIxNzk2MDk3MzczIiwidmFsdWUiOiI2MDAxODEifSwic2lnbmF0dXJlIjoiIn0sIng0MDJWZXJzaW9uIjoyfQ=="
+      },
+      "method_name": "https://www.x402.org",
+      "request_id": "tabula-leg-0-6675a3d4"
+    },
+    "timestamp": "2026-12-01T02:56:13Z"
+  },
+  "payment_payload": {
+    "accepted": {
+      "amount": "600181",
+      "asset": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      "extra": {
+        "name": "USDC",
+        "protocol": "eip3009",
+        "version": "2"
+      },
+      "maxTimeoutSeconds": 3600,
+      "network": "eip155:11155111",
+      "payTo": "0xafF8070D88951De626467773DCd4dE00833686AF",
+      "scheme": "exact"
+    },
+    "payload": {
+      "authorization": {
+        "from": "0x090138D9643FC9D46F2f8F787D344D16de44f2A4",
+        "nonce": "0x30a2017a64d7359890d39bc1ca4a220f203e8a83c7ab374f078f4c6414643365",
+        "to": "0xafF8070D88951De626467773DCd4dE00833686AF",
+        "validAfter": "0",
+        "validBefore": "1796097373",
+        "value": "600181"
+      },
+      "signature": ""
+    },
+    "x402Version": 2
+  },
+  "payment_request_id": "tabula-leg-0-6675a3d4",
+  "quote_expires_at": "2026-12-01T03:01:13Z",
+  "token_total_raw": "600181"
+}

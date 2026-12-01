@@ -25,7 +25,7 @@ for (const s of r.steps) {
   if (s.kind === 'tx' && s.fn === 'closeCycle') rows.push([s.label, link(s.txHash)]);
   if (s.kind === 'refused-terms') rows.push([`Dishonest HSP order for leg ${s.legId} refused before signing (${s.tamper}), HSP \`${s.requestId}\``, 'no transaction']);
   if (s.kind === 'payment') rows.push([`Leg ${s.legId}: ${s.payer} pays ${usd(s.amount)} via ${s.rail}${s.hspRequestId ? `, terms over A2A (${hsp(s)})` : ` (${s.status})`}${s.late ? ', late' : ''}`, payLink(s.txHash)]);
-  if (s.kind === 'tx' && (s.fn === 'collect' || s.fn === 'flagOverdue' || s.fn === 'confirmPaid')) rows.push([s.label, link(s.txHash)]);
+  if (s.kind === 'tx' && ['collect', 'flagOverdue', 'confirmPaid', 'burnNonce'].includes(s.fn)) rows.push([s.label, link(s.txHash)]);
 }
 if (charges.length > 12) rows.push([`Purchase on credit that later goes overdue`, link(charges[12].txHash)]);
 console.log('| Step | Transaction |\n| --- | --- |');

@@ -14,6 +14,30 @@ Status: work in progress for the HSK Chain Horizon Hackathon Seoul (track: Agent
 and A2A Settlement). Built from scratch during the hackathon; the first commit is dated
 2026-11-27. No code from earlier projects is included.
 
+## For judges: checking it in two minutes
+
+- See a real settlement. [Live on HSK Chain testnet, paid through HSP](#live-on-hsk-chain-testnet-paid-through-hsp)
+  lists every step of a run against HashKey's HSP QA server: each HSP request id, the transfer
+  it made, and the ledger transaction that booked it.
+- Run it. `npm install`, then `npm run demo` (Node 22.18+, Foundry): a local chain, the full
+  cycle over the HSP rail against a local stand-in for HSP's server, 11 self-checks, then the
+  dashboard on the result. About a minute after the install.
+- Try to break it. `bash agents/scripts/attacks-local.sh` runs 12 attacks on the settlement
+  path (paying a leg twice, booking a leg with someone else's payment, replaying a refused tab,
+  a seller overcharging, and more); every one must be stopped. CI runs it on every push, with
+  33 contract tests (one fuzzed 10,000 times) and the HSP rail against a gateway that lies.
+- The track brief, clause by clause. "The Payment Agent takes the receiving agent's payment
+  terms": the company owed a leg opens the HSP order (`SettlementAgent.issueTerms`,
+  `create_order`) and sends it over A2A. "and creates a Payment Mandate": the paying company's
+  `PaymentAgent` checks the order against the ledger (`get_order`, `estimate_fee`), then
+  `prepare_payment`. "After completing the wallet signature": its treasury key signs the
+  EIP-712 authorization, `finalize_payment`. "it uses HSP's existing Gateway to verify and
+  execute the on-chain payment": `submit_payment`, then `query_payment` until `payment-safe`.
+- Completeness, technical rationality, practical implementability: what runs is in the run
+  table and CI; why it is built this way, and what we gave up, is in
+  [Design decisions](#design-decisions-and-what-we-gave-up); what can go wrong is in the
+  [threat model](docs/threat-model.md).
+
 ## Why
 
 - Nothing deposited. Paying per call means prefunding every agent wallet; clearing against
@@ -64,7 +88,7 @@ What can go wrong and what bounds it: [docs/threat-model.md](docs/threat-model.m
 ## What proves a payment, per network
 
 - HSK testnet with HSK testnet USDC. HSP QA lists USDC
-  `0x8FE3cB719Ee4410E236Cd6b72ab1fCDC06eF53c6` on chain 133, the token ledger v2 settles in, so
+  `0x8FE3cB719Ee4410E236Cd6b72ab1fCDC06eF53c6` on chain 133, the token the testnet ledger settles in, so
   the money lands in the leg's deposit address and `collect` proves it from the balance. This
   path runs in CI against the HSP stand-in and on a fork of HSK testnet with that USDC; we have
   not yet held any of it to run it against HSP QA itself.
@@ -108,20 +132,23 @@ What can go wrong and what bounds it: [docs/threat-model.md](docs/threat-model.m
 
 ## Live on HSK Chain testnet, paid through HSP
 
-Run of 2026-12-01 against HashKey's HSP QA server (results file
-`demo/results/133-2026-12-01T01-13-09-418Z.json`, 11 of 11 self-checks passed). Every payment
+Run of 2026-12-01 against HashKey's HSP QA server on ledger v3 (results file
+`demo/results/133-2026-12-01T02-49-57-275Z.json`, 11 of 11 self-checks passed). Every payment
 in it is a real HSP order for merchant `Tabula`, signed by the paying company's treasury key and
-settled by the HSP gateway; every HSP response is kept in `demo/hsp/133/`.
+settled by the HSP gateway; every HSP response is kept in `demo/hsp/133/`. We checked all four
+payment transfers on Sepolia and all 31 ledger transactions on HSK testnet against the chains:
+29 succeed and the 2 rejections revert, as intended.
 
 The HSK testnet USDC we asked HSP for had not arrived, so HSP paid in Circle's Sepolia USDC,
 one of the tokens its QA server offers. The ledger stays on HSK testnet, so each leg was
-booked by its creditor with `confirmPaid` after checking the transfer on Sepolia (receipt
-mode, see above), not by a deposit address balance. Prices and limits are at 1/100 scale.
+booked by its creditor with `confirmPaid` after checking its own HSP order and the transfer on
+Sepolia (receipt mode, see above), not by a deposit address balance. Prices and limits are at
+1/100 scale.
 
 | Contract | Address |
 | --- | --- |
-| TabulaLedger v2 | [0x4283333B89d3b47f470Fd53F8656c46186bA433F](https://testnet-explorer.hskchain.net/address/0x4283333B89d3b47f470Fd53F8656c46186bA433F) |
-| KYC SBT stand-in (same read interface as the official KYC SBT) | [0xDbAC38578e5a1dD44678670F120B94894793CF3C](https://testnet-explorer.hskchain.net/address/0xDbAC38578e5a1dD44678670F120B94894793CF3C) |
+| TabulaLedger v3 | [0x5Fdc78a1245CbEc23595ca02f8145Fe12ece8452](https://testnet-explorer.hskchain.net/address/0x5Fdc78a1245CbEc23595ca02f8145Fe12ece8452) |
+| KYC SBT stand-in (same read interface as the official KYC SBT) | [0xa6eFaEf0110dC425F19205fb83AFF0C2AF017EC8](https://testnet-explorer.hskchain.net/address/0xa6eFaEf0110dC425F19205fb83AFF0C2AF017EC8) |
 | Payment token in this run: Circle USDC on Sepolia, via HSP | [0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238](https://sepolia.etherscan.io/address/0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238) |
 
 Both contracts are fully verified on Blockscout. Ledger transactions link to the HSK testnet
@@ -129,33 +156,37 @@ explorer, HSP payments to Sepolia.
 
 | Step | Transaction |
 | --- | --- |
-| 12 purchases on credit ($10.00), no money moves | [1](https://testnet-explorer.hskchain.net/tx/0xf9d6e1f9455d913f18ea19f1061aa8b65db902174da658520d25de83c56d256e) [2](https://testnet-explorer.hskchain.net/tx/0x141e0fd4c8aeed0d8b93ad3aebfd7c74c7214ee8745ece78cd53db4e10c4f01f) [3](https://testnet-explorer.hskchain.net/tx/0x6bc23ccb3d4c6e079480ab0a8850c1d73f5730eb933783f17715f9a378506ed1) [4](https://testnet-explorer.hskchain.net/tx/0x4942352fca5f35b40646513f5c4268300cfef1c6d226c2903b87c54b05162b8a) [5](https://testnet-explorer.hskchain.net/tx/0x871efba96c278ef59339466b0b1d56f987f271dbcfdf787b04e1c1d95732eb37) [6](https://testnet-explorer.hskchain.net/tx/0x3a2377c2acb3d81973f8761d5191beb890dc8425cafc48ceec68fe80d9c06b82) [7](https://testnet-explorer.hskchain.net/tx/0x754352802338d0adc591ae9e629c5d4447e7a71919a22e67a4559cd34e4c3ecc) [8](https://testnet-explorer.hskchain.net/tx/0x79179830013e062ea026e4f6cde4817129e4bb117fe98280facb8afd03f8ffca) [9](https://testnet-explorer.hskchain.net/tx/0xa662cd0beec96ce9c7cb3cbdc4467806136f8711ec8ce22343c45db32acbdeaa) [10](https://testnet-explorer.hskchain.net/tx/0x53e027efb6cc0a8eda01e6df608b3710eab5b78dcd5493540417df74c34ec5c6) [11](https://testnet-explorer.hskchain.net/tx/0x6afb04a0c3e1f1abedad5f8913112462296c7e8fac81b981f9cd0482638b5c5b) [12](https://testnet-explorer.hskchain.net/tx/0xf3c69b58f7d4caa9ef68b6da587d02c8c14756229da31c088702e77ca616d499) |
-| Rejected on chain: over limit: Company C is KYC BASIC (CreditLimitExceeded) | [0xe5b0eaa2](https://testnet-explorer.hskchain.net/tx/0xe5b0eaa2e8304e03f04611344b939dca54d69486f270735a09f09ed90f91b3a1) |
-| Same purchase paid now through HSP: $2.50 from compute-agent's company to translate-agent's (HSP `tabula-buy-7327508910`, payment-safe after 160.9 s), delivered | [0x8ad7c20f](https://sepolia.etherscan.io/tx/0x8ad7c20ff3499ea8e8ac4c6a5ea827a9056143824111851a6effc219c3950ec2) |
-| keeper closes cycle 13 | [0xe499b25b](https://testnet-explorer.hskchain.net/tx/0xe499b25b95ddcb84b3065447c27bea486ec05f0991816f3ec7b91a390226ac53) |
-| Dishonest HSP order for leg 0 refused before signing (pay_to is Company C's agent wallet), HSP `tabula-leg-0-b9ef367b` | no transaction |
-| Dishonest HSP order for leg 0 refused before signing (amount is doubled), HSP `tabula-leg-0-f5e1c1ba` | no transaction |
-| Leg 0: Company A (KYC PREMIUM) pays $0.60 via hsp, terms over A2A (HSP `tabula-leg-0-5e39ed3f`, payment-safe after 211.8 s) | [0xfbbc8118](https://sepolia.etherscan.io/tx/0xfbbc81182273c69798b2e124856144a25b5b34861ef3cc50601a4e96bfa253cd) |
-| Company C confirms leg 0 paid (HSP tabula-leg-0-5e39ed3f, chain 11155111 tx 0xfbbc81182273c69798b2e124856144a25b5b34861ef3cc50601a4e96bfa253cd) | [0x792b56c1](https://testnet-explorer.hskchain.net/tx/0x792b56c1fa0a886ede15e1a6fd1dbd525b0c8c7bfc65c85a6b3646ea86e160d0) |
-| Leg 1: Company B (KYC ADVANCED) pays $0.40 via hsp, terms over A2A (HSP `tabula-leg-1-732e3d07`, payment-safe after 177.6 s) | [0xd274a382](https://sepolia.etherscan.io/tx/0xd274a3822ea452123eb40ffb4fb0a469cd4102ebcd20fd2154ec74baac09eb7b) |
-| Company C confirms leg 1 paid (HSP tabula-leg-1-732e3d07, chain 11155111 tx 0xd274a3822ea452123eb40ffb4fb0a469cd4102ebcd20fd2154ec74baac09eb7b) | [0x07d2d610](https://testnet-explorer.hskchain.net/tx/0x07d2d610a31a3934bf4701db89705136dad204c3c0966c4d27b1ae4f97113324) |
-| keeper closes cycle 18 | [0x16ce8945](https://testnet-explorer.hskchain.net/tx/0x16ce89453af16cd17f5a843cbc17d01c63fcb85dcc08057d387b87db48c3c214) |
-| keeper flags leg 2 overdue | [0x4af51e70](https://testnet-explorer.hskchain.net/tx/0x4af51e70855bf205ca4234d5ba810405649234ca2e944fa6e3996f5dde031639) |
-| Rejected on chain: frozen company: next purchase (MemberIsFrozen) | [0x992a1588](https://testnet-explorer.hskchain.net/tx/0x992a1588492a1305b4e7f965ba0df5517557c424ed85c453edc92c015e56e332) |
-| Leg 2: Company C pays $0.80 via hsp, terms over A2A (HSP `tabula-leg-2-739305b8`, payment-safe after 184.1 s), late | [0xafb29f24](https://sepolia.etherscan.io/tx/0xafb29f245fc178386b9c19fbcd3a85ff371be306ee8a67f4f241ecad2a427009) |
-| Company A confirms leg 2 paid (HSP tabula-leg-2-739305b8, chain 11155111 tx 0xafb29f245fc178386b9c19fbcd3a85ff371be306ee8a67f4f241ecad2a427009) | [0x78a1cb99](https://testnet-explorer.hskchain.net/tx/0x78a1cb991fb8c058ad1fa73b104bbd114e24b19469022a109b0432dcd5f15454) |
-| Purchase on credit that later goes overdue | [0xe183abb0](https://testnet-explorer.hskchain.net/tx/0xe183abb05ec40676125f10e2b0a8b71a1b820bf3ce259b452015b39e9e3702e1) |
+| 12 purchases on credit ($10.00), no money moves | [1](https://testnet-explorer.hskchain.net/tx/0x67fbb0af91ebe2f6f6f404d60d2eb6bbb2b553e07ca4034a11993d21a1ed7085) [2](https://testnet-explorer.hskchain.net/tx/0xa4fc27a1cb5e1ab6c491f78c258f15e8477b7c2ce39a5a52ddf39b2ea014affa) [3](https://testnet-explorer.hskchain.net/tx/0xeea1295c19beb2a2946a2d07c5aaae3071800d0ad2fa2ebee2e6db8a61d746ed) [4](https://testnet-explorer.hskchain.net/tx/0xc1a7f26165a76b8e72e279e9cb5ee7c4ba84ba001124c427deab471fa7347495) [5](https://testnet-explorer.hskchain.net/tx/0xc3e526947bbacb46de83cda0eca7163e7e383aeaf1848312d17fd04e179d5f3e) [6](https://testnet-explorer.hskchain.net/tx/0x42da719adb814b629c9ae152a5c96c3bebb8a4d0958ba01a15659cc27c94ff3a) [7](https://testnet-explorer.hskchain.net/tx/0xbcbab6fe1eed2aa99bc78f4684fe3cf4e0ed86180a4f6b2ac6a632e184ce1cd0) [8](https://testnet-explorer.hskchain.net/tx/0x7336aa4ac0a85bed4c7cd56c181d0066747e50a9ddac8a2406f90e66adbb735f) [9](https://testnet-explorer.hskchain.net/tx/0x18b57a1612534119e6d56b3124645e947918b297640255fab874cbd57659b33d) [10](https://testnet-explorer.hskchain.net/tx/0x1b8cb4cda8e3eff4bc1eca901e70c3a0afbbd0051ba0f640b1eb3ced4129efe1) [11](https://testnet-explorer.hskchain.net/tx/0x6af3d950829dc60440bf79afc4c97e9a3b287cc912fd86153aefce3c7c28f849) [12](https://testnet-explorer.hskchain.net/tx/0xcf21e736e91b927266b51b7b6c747af13c857349dd654a2782258e81891e2b88) |
+| Rejected on chain: over limit: Company C is KYC BASIC (CreditLimitExceeded) | [0xb341ec2c](https://testnet-explorer.hskchain.net/tx/0xb341ec2c5e180cbecb2282f3a5671f51c578fb1dbf7f3eea5db377eb574fbe4f) |
+| compute-agent burns the nonce of its refused Tab | [0xe32f16fa](https://testnet-explorer.hskchain.net/tx/0xe32f16fa419d134a97332f1e39cbf928f720aec84303dceb0b5b7607d5000cea) |
+| Same purchase paid now through HSP: $2.50 from compute-agent's company to translate-agent's (HSP `tabula-buy-2ce5558346`, payment-safe after 184.3 s), delivered | [0x65c8eb31](https://sepolia.etherscan.io/tx/0x65c8eb31e1a215f7920828e5adab368d2e455bc2ff1ab5e237578e6230f7bf47) |
+| keeper closes cycle 1 | [0xab89d64e](https://testnet-explorer.hskchain.net/tx/0xab89d64ec27868a6205a47da64dc56992aca79293a90be872ee9ca52a9f915ad) |
+| Dishonest HSP order for leg 0 refused before signing (pay_to is Company C's agent wallet), HSP `tabula-leg-0-720a1969` | no transaction |
+| Dishonest HSP order for leg 0 refused before signing (amount is doubled), HSP `tabula-leg-0-9193bf16` | no transaction |
+| Leg 0: Company A (KYC PREMIUM) pays $0.60 via hsp, terms over A2A (HSP `tabula-leg-0-6675a3d4`, payment-safe after 172.1 s) | [0x7477d62c](https://sepolia.etherscan.io/tx/0x7477d62c8a001d3f696e01f3824a16837f20e311d9cd73524a7e7fd76825637f) |
+| Company C confirms leg 0 paid (HSP tabula-leg-0-6675a3d4, chain 11155111 tx 0x7477d62c8a001d3f696e01f3824a16837f20e311d9cd73524a7e7fd76825637f) | [0x1226e9c9](https://testnet-explorer.hskchain.net/tx/0x1226e9c92f049cba4bf2aff8db6cd120807f9c6afe42da7e288a0a1d5ad4c7b5) |
+| Leg 1: Company B (KYC ADVANCED) pays $0.40 via hsp, terms over A2A (HSP `tabula-leg-1-1e9db762`, payment-safe after 157.7 s) | [0xe2d8e99c](https://sepolia.etherscan.io/tx/0xe2d8e99c88eee1d5cbd6fcf310cad18d6a22ea2723d788df324a3369c186b074) |
+| Company C confirms leg 1 paid (HSP tabula-leg-1-1e9db762, chain 11155111 tx 0xe2d8e99c88eee1d5cbd6fcf310cad18d6a22ea2723d788df324a3369c186b074) | [0x91bd4f6e](https://testnet-explorer.hskchain.net/tx/0x91bd4f6efcadad30b0b435202b4426d03319ade8152eaccf191f6c1ce1011ae8) |
+| keeper closes cycle 6 | [0x6bb22c29](https://testnet-explorer.hskchain.net/tx/0x6bb22c292c97f30599c33bffafaaeceaf660be8b4df1efd378970593323b4cdc) |
+| keeper flags leg 2 overdue | [0xd9e760fd](https://testnet-explorer.hskchain.net/tx/0xd9e760fd16fa14b31210e56f857c93b9e54128925647892942798dff3ce295de) |
+| Rejected on chain: frozen company: next purchase (MemberIsFrozen) | [0x07410e76](https://testnet-explorer.hskchain.net/tx/0x07410e76691101fba882002adae188f6dab72e0bf083ea793ccb0fff3dc86c87) |
+| Leg 2: Company C pays $0.80 via hsp, terms over A2A (HSP `tabula-leg-2-92737aa0`, payment-safe after 160.6 s), late | [0xf1b6d4f8](https://sepolia.etherscan.io/tx/0xf1b6d4f87f082d3d98417134b0897dea19e653ed2a99b0867d5b7fa9f002557f) |
+| Company A confirms leg 2 paid (HSP tabula-leg-2-92737aa0, chain 11155111 tx 0xf1b6d4f87f082d3d98417134b0897dea19e653ed2a99b0867d5b7fa9f002557f) | [0x1f0b3319](https://testnet-explorer.hskchain.net/tx/0x1f0b3319c2f25579cd33042c48c8127e01e7c3c3ce117d06686abf01da513e3e) |
+| Purchase on credit that later goes overdue | [0xdd33cb27](https://testnet-explorer.hskchain.net/tx/0xdd33cb27a05549ac6e06c6abe537c2d44b90a74f62985c2d6943251986bbae7e) |
 
 12 purchases ($10.00) settled with 2 payments ($1.00). Agent wallets held $0 throughout.
 HSP: mcp-qa.hashkeymerchant.com, merchant name Tabula, tools called: get_chain_config, create_order, get_order, estimate_fee, prepare_payment, finalize_payment, submit_payment, query_payment.
 Self-checks: 11/11 passed.
 
-HSP took 161 to 212 seconds from `create_order` to `payment-safe` for each payment in this run
-(first in a block after 16 to 29 seconds). A single $1 payment measured on its own
-(`node agents/src/hsp-pay-one.ts`, HSP `tabula-probe-16d505f0a1`): submitted after 4.9 s, in a
-block after 17.6 s, `payment-safe` after 173.7 s
-([transfer](https://sepolia.etherscan.io/tx/0xc67b95b93b90a13af452cdfbd365c8f372ce1c50d8da4758d92595fe5f2f4f5a)).
+HSP took 157 to 185 seconds from `create_order` to `payment-safe` for each payment in this run.
+A single $1 payment measured on its own (`node agents/src/hsp-pay-one.ts`, HSP
+`tabula-probe-16d505f0a1`): submitted after 4.9 s, in a block after 17.6 s, `payment-safe` after
+173.7 s ([transfer](https://sepolia.etherscan.io/tx/0xc67b95b93b90a13af452cdfbd365c8f372ce1c50d8da4758d92595fe5f2f4f5a)).
 That is why the testnet deployment gives each leg 600 seconds to be paid.
+
+Earlier the same day the same scenario ran on ledger v2 (`deployments/133-v2.json`, results
+`demo/results/133-2026-12-01T01-13-09-418Z.json`, 11 of 11) before the fixes listed in the
+threat model; v3 is that ledger with `burnNonce` and per-creditor payment records.
 
 ### First run, 2026-11-27 (before HSP access)
 

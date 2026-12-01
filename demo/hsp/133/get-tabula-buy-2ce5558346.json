@@ -1,0 +1,70 @@
+{
+  "base_fee": "0.01",
+  "cart_mandate_id": "tabula-buy-2ce5558346",
+  "cartmandate": {
+    "contents": {
+      "cart_expiry": "2026-12-01T03:07:46.365Z",
+      "id": "tabula-buy-2ce5558346",
+      "merchant_name": "Tabula",
+      "payment_request": {
+        "details": {
+          "display_items": [
+            {
+              "amount": {
+                "currency": "USD",
+                "value": "2.5"
+              },
+              "label": "Translation, paid now"
+            }
+          ],
+          "id": "tabula-buy-2ce5558346",
+          "total": {
+            "amount": {
+              "currency": "USD",
+              "value": "2.5"
+            },
+            "label": "Tabula purchase, paid now"
+          }
+        },
+        "method_data": [
+          {
+            "data": {
+              "chain_id": 11155111,
+              "coin": "USDC",
+              "contract_address": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+              "network": "sepolia",
+              "pay_to": "0xe32CE6CD215EE02Dbe8Dd789Bd5796e4125a60c7",
+              "x402Version": 2
+            },
+            "supported_methods": "https://www.x402.org/"
+          }
+        ]
+      },
+      "user_cart_confirmation_required": false
+    },
+    "merchant_authorization": "eyJhbGciOiJFUzI1NksiLCJ0eXAiOiJKV1QifQ.eyJhdWQiOiJoZ2F0ZXBheSIsImNhcnRfaGFzaCI6IjEzNDUwZjljNzExMjJkYTE2Y2E2YjFiZWFmMDFhY2ZhYzRjMjI0MGUxYWYzN2IxZjFmZTIwZTc0M2MzYTY2ZmUiLCJleHAiOjE3OTYwOTQxNjYsImlhdCI6MTc5NjA5MzU2NiwiaXNzIjoiVGFidWxhIiwianRpIjoiMGM0YmMzYjYtMjMxZC00ZWEwLTk5MzYtNTNkYjBhOTI2OWNlIiwic3ViIjoiVGFidWxhIn0.u16MLWxr74XQCUn0mOM4kiNWXSmQJxozyBHT55gnP7rb8R_nzILbT9wt_vgBlT8LQDWJ39vELcm7l0_cK256tg"
+  },
+  "gas_fee_configs": [
+    {
+      "gas_fee_advanced": false,
+      "network": "sepolia"
+    }
+  ],
+  "merchant_name": "Tabula",
+  "method_data": [
+    {
+      "chain_id": 11155111,
+      "coin": "USDC",
+      "contract_address": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      "network": "sepolia",
+      "pay_to": "0xe32CE6CD215EE02Dbe8Dd789Bd5796e4125a60c7",
+      "x402Version": 2
+    }
+  ],
+  "payment_amount": {
+    "currency": "USD",
+    "value": "2.5"
+  },
+  "payment_request_id": "tabula-buy-2ce5558346",
+  "status": "payment-required"
+}
