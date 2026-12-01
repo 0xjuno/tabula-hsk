@@ -22,9 +22,10 @@ and A2A Settlement). Built from scratch during the hackathon; the first commit i
 - Run it. `npm install`, then `npm run demo` (Node 22.18+, Foundry): a local chain, the full
   cycle over the HSP rail against a local stand-in for HSP's server, 11 self-checks, then the
   dashboard on the result. About a minute after the install.
-- Try to break it. `bash agents/scripts/attacks-local.sh` runs 12 attacks on the settlement
-  path (paying a leg twice, booking a leg with someone else's payment, replaying a refused tab,
-  a seller overcharging, and more); every one must be stopped. CI runs it on every push, with
+- Try to break it. `bash agents/scripts/attacks-local.sh` runs 12 cases on the settlement path:
+  10 attacks that must be stopped (paying a leg twice, booking a leg with someone else's payment,
+  replaying a refused tab, a seller overcharging, and more) and 2 honest payments that must still
+  go through. CI runs it on every push, with
   33 contract tests (one fuzzed 10,000 times) and the HSP rail against a gateway that lies.
 - The track brief, clause by clause. "The Payment Agent takes the receiving agent's payment
   terms": the company owed a leg opens the HSP order (`SettlementAgent.issueTerms`,

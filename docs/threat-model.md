@@ -2,7 +2,9 @@
 
 What a participant can lose, and what bounds it. On 2026-12-01 an independent review attacked
 the settlement path; the findings it confirmed are fixed and each one now has an attack in
-`agents/test/attacks.ts` that CI runs and expects to be stopped (12 of 12).
+`agents/test/attacks.ts` that CI runs and expects to be stopped. The suite has 12 cases: 10
+attacks that must be stopped and 2 honest payments that must still go through (12 of 12 handled
+as intended).
 
 ## Bounded by design
 
