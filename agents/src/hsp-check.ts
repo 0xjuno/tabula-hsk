@@ -1,7 +1,7 @@
 // Prints where the HSP rail would pay for the current settings, without creating any order:
 // the mode (box or receipt), the payment network and token, and whether HSP lists that token.
-//   TABULA_CHAIN=hsk-testnet TABULA_DEPLOYMENT=../deployments/133-v2.json node src/hsp-check.ts
-//   ... TABULA_SETTLE_CHAIN=sepolia TABULA_SETTLE_TOKEN=0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238 node src/hsp-check.ts
+//   TABULA_CHAIN=hsk-testnet node src/hsp-check.ts
+//   TABULA_SETTLE_CHAIN=sepolia TABULA_SETTLE_TOKEN=0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238 node src/hsp-check.ts
 import { loadDeployment, makeClients, pickChain } from './chain.ts';
 import { HspSession, HSP_MCP_URL, MERCHANT_NAME } from './hsp.ts';
 
