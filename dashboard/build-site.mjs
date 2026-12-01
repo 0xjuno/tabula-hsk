@@ -31,6 +31,7 @@ const NETS = {
 const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'));
 const labels = readJson(join(here, 'labels.json'));
 const day = (unix) => new Date(Number(unix) * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Seoul' });
+const clock = (unix) => new Date(Number(unix) * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Seoul', hour12: false });
 
 // ---- one view per public ledger (rehearsals on forks and local chains are not evidence)
 const deps = [];
@@ -61,7 +62,10 @@ const views = deps.map((d) => {
   const scale = d.limitUnit && Number(d.limitUnit) < 1e6 ? 1e6 / Number(d.limitUnit) : null;
   return {
     id: `${d.chainId}-${d.ledger.slice(2, 8).toLowerCase()}`,
-    title: `${n.net}, ledger of ${day(d.genesis)}`,
+    // two ledgers deployed the same day on one network get their KST deploy time too
+    title: deps.filter((x) => x.chainId === d.chainId && day(x.genesis) === day(d.genesis)).length > 1
+      ? `${n.net}, ledger of ${day(d.genesis)} ${clock(d.genesis)} KST`
+      : `${n.net}, ledger of ${day(d.genesis)}`,
     chainId: Number(d.chainId),
     chainName: n.chainName,
     rpc: n.rpc,
