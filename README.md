@@ -145,7 +145,8 @@ comes from `node agents/scripts/evidence-table.mjs <results file>`.
   `node agents/scripts/a2a-smoke.mjs` against running sellers (`node agents/src/sellers.ts`).
 - `agents/src/mcp-server.ts` a Tabula MCP server, so any MCP client (Claude Code, Cursor, Codex)
   can act as a company's buying agent: `tabula_credit`, `tabula_catalog`,
-  `tabula_buy_on_credit`, `tabula_obligations`, `tabula_settle`.
+  `tabula_buy` (on the tab, or the HSP order to pay now if credit is refused), `tabula_open_tabs`,
+  `tabula_settle`.
 - `agents/src/hsp.ts` the HSP rail. `SettlementAgent` (the company owed a leg) opens the
   order; `PaymentAgent` (the company that owes, holding the treasury key) checks it against
   the ledger and pays; `SellerDesk` takes payment now when credit is refused. All eight HSP

@@ -1,4 +1,4 @@
-// Runs the three demo agents as long-lived sellers so an MCP agent (tabula_buy_on_credit)
+// Runs the three demo agents as long-lived sellers so an MCP agent (tabula_buy)
 // can buy from them. Ports 4801 research-agent, 4802 translate-agent, 4803 compute-agent.
 import { loadDeployment, loadKeys, makeClients, pickChain } from './chain.ts';
 import { Agent } from './agent.ts';

@@ -82,9 +82,9 @@ const tools = [
     run: async (a: { seller_url: string }) => (await fetch(`${a.seller_url}/catalog`)).json(),
   },
   {
-    name: 'tabula_buy_on_credit',
+    name: 'tabula_buy',
     description:
-      'Buy a service from another agent on credit. Signs an EIP-712 Tab for the quoted price; the seller records it on the ledger and delivers only if the ledger accepts it. The ledger rejects the purchase on chain when the company is over its limit or frozen. No money moves until the cycle settles.',
+      "Buy a service from another agent on the company's tab. Signs an EIP-712 Tab for the quoted price; the seller records it on the ledger and delivers only if the ledger accepts it, and no money moves until the cycle settles. When the ledger refuses (over the company limit, frozen, or over this agent's cap), the rejection stays on chain and the reply carries payNow: an HSP order the company's payment agent can pay right away.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -101,7 +101,7 @@ const tools = [
     },
   },
   {
-    name: 'tabula_obligations',
+    name: 'tabula_open_tabs',
     description: "List settlement legs where this agent's company is the debtor or creditor, with amount, due time, status and the deposit address to pay.",
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     run: async () => {
