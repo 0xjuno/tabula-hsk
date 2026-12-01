@@ -146,20 +146,41 @@ async function setup() {
         primaryType: 'AgentBinding',
         message: { member: owner, agent: agentAcct.address, nonce },
       });
-      // per-cycle cap for this agent key: above what the demo buys, below nothing the company line allows
+      // per-cycle cap for this agent key, above what any demo agent buys in one cycle
       const cap = usd(AGENT_CAP_USD * scale);
       await tx(co.owner, d.ledger, ledgerAbi, 'authorizeAgent', [agentAcct.address, cap, consent], `${co.label} binds ${co.name}, cap ${fmt(cap)} per cycle`);
     }
     if (d.tokenIsMock && (await L.tokenBalance(owner)) < usd(200 * scale)) {
       await tx(co.owner, d.token, tokenAbi, 'mint', [owner, usd(300 * scale)], `${co.label} treasury gets test dollars`);
     }
-    if ((!d.tokenIsMock || hspGw?.hsp.mode === 'receipt') && (await moneyOf(owner)) < usd(100 * scale)) {
-      // real settlement token (HSP test USDC): cannot be minted, the treasury must hold it already
-      throw new Error(`${co.label} treasury ${owner} holds ${fmt(await moneyOf(owner))}; needs ${fmt(usd(100 * scale))} of ${moneyToken()}`);
-    }
   }
+  if (!d.tokenIsMock || hspGw?.hsp.mode === 'receipt') await spreadTestDollars();
   for (const co of COMPANIES) {
     log(`  ${co.label}: limit ${fmt(await L.creditLimit(addr(co.owner)))}, ${co.name} wallet ${fmt(await L.tokenBalance(addr(co.agent)))}`);
+  }
+}
+
+// Real test USDC (HSP's token) cannot be minted. Each treasury needs enough for its part of the
+// run (Company C pays an over-limit purchase now and a late leg), so the treasuries that hold
+// test dollars pass some to those that do not. Plain ERC-20 transfers between our own wallets.
+async function spreadTestDollars() {
+  const need = usd(300 * scale);
+  const sc = hspGw?.hsp.mode === 'receipt' ? hspGw.hsp.settle : c;
+  const bal = new Map<Role, bigint>();
+  for (const co of COMPANIES) bal.set(co.owner, await moneyOf(addr(co.owner)));
+  for (const co of COMPANIES) {
+    const short = need - bal.get(co.owner)!;
+    if (short <= 0n) continue;
+    const donor = COMPANIES.map((x) => x.owner).filter((r) => r !== co.owner).sort((a, b) => (bal.get(b)! > bal.get(a)! ? 1 : -1))[0];
+    if (bal.get(donor)! - short < need) {
+      throw new Error(`not enough test dollars: ${COMPANIES.map((x) => `${company(x.owner)} ${fmt(bal.get(x.owner)!)}`).join(', ')}; each treasury needs ${fmt(need)} of ${moneyToken()}`);
+    }
+    const r = await send(sc, keys[donor], moneyToken(), tokenAbi, 'transfer', [addr(co.owner), short]);
+    if (!r.ok) throw new Error(`test dollar transfer failed: ${r.error}`);
+    step('tx', { label: `${company(donor)} passes ${fmt(short)} test USDC to ${company(co.owner)}`, from: donor, fn: 'transfer', txHash: r.hash, ok: r.ok, gasUsed: r.receipt.gasUsed.toString() });
+    log(`  ${company(donor)} passes ${fmt(short)} test USDC to ${company(co.owner)}`);
+    bal.set(donor, bal.get(donor)! - short);
+    bal.set(co.owner, need);
   }
 }
 
@@ -313,6 +334,11 @@ async function main() {
   }
 
   await setup();
+  if (hspGw) {
+    // sellers can take payment now through HSP when the ledger refuses a buyer credit
+    const { SellerDesk } = await import('./hsp.ts');
+    for (const a of agents) a.desk = new SellerDesk(hspGw.hsp, L, a.address);
+  }
   let port = 4801;
   for (const a of agents) await a.listen(port++);
 
@@ -320,7 +346,6 @@ async function main() {
   log('\n[1] twelve purchases on credit');
   await freshCycle(isLocal ? 60n : 90n);
   const cycle1 = await L.currentCycle();
-  const treasuryBefore = await Promise.all(COMPANIES.map((co) => moneyOf(addr(co.owner))));
   for (const [b, s, u] of TWELVE) await trade(b, s, u);
   for (const co of COMPANIES) {
     log(`  ${co.label}: exposure ${fmt(await L.exposureOf(addr(co.owner)))} of ${fmt(await L.creditLimit(addr(co.owner)))}, agent wallet ${fmt(await L.tokenBalance(addr(co.agent)))}`);
@@ -333,9 +358,32 @@ async function main() {
   log('\n[2] compute-agent tries to buy past its limit');
   const over = await trade(C, B, 25, 'over limit: Company C is KYC BASIC');
   expect('over-limit purchase rejected on chain', !over.ok && !!over.error?.startsWith('CreditLimitExceeded'), over.error ?? 'accepted');
+  if (hspGw) {
+    // credit when it is safe, HSP when it is not: translate-agent offers the same sale for
+    // payment now; Company C's payment agent checks the order and pays it from the treasury
+    const pn = over.payNow;
+    let delivered = false;
+    if (pn) {
+      log(`  translate-agent: no credit, pay now through HSP (${pn.requestId})`);
+      const p = await hspGw.paymentAgent(keys.OWNER_C).payPurchase(
+        { flowId: pn.flowId, requestId: pn.requestId, paymentUrl: pn.paymentUrl, issuedAt: pn.issuedAt },
+        pn.sellerAgent,
+        BigInt(over.amount),
+      );
+      const done = await C.paid(B.url, pn.flowId);
+      delivered = done.ok && done.paidVia === 'hsp';
+      log(`  ${delivered ? 'ok ' : 'NO '} paid ${fmt(BigInt(over.amount))} through HSP in ${p.seconds}s, ${done.ok ? 'delivered' : done.error}`);
+      step('paid-now', {
+        buyer: C.name, seller: B.name, amount: over.amount, rail: 'hsp', status: p.status, hspRequestId: p.requestId, hspFlowId: p.flowId,
+        txHash: p.txHash, seconds: p.seconds, timeline: p.timeline, attributionVerified: p.attributionVerified, delivered,
+      });
+    }
+    expect('over-limit purchase paid now through HSP and delivered', delivered, pn ? pn.requestId : 'no HSP terms offered');
+  }
 
   // ---- 3. cycle closes, nets, two payments settle it
   log('\n[3] clearing: net and settle');
+  const treasuryBefore = await Promise.all(COMPANIES.map((co) => moneyOf(addr(co.owner))));
   const s1 = await settleCycle(gw, cycle1, () => true, { tamper: true });
   const treasuryAfter = await Promise.all(COMPANIES.map((co) => moneyOf(addr(co.owner))));
   const prefund = TWELVE.reduce((acc, [, , u]) => acc + usd(u * unit), 0n);

@@ -62,9 +62,10 @@ export type TokenChoice = {
   raw: unknown;
 };
 
-/** Terms the receiving side issued for a leg: an HSP order the payer can look up. */
+/** Terms the receiving side issued: an HSP order the payer can look up. legId is set for a
+ *  settlement leg and absent for an immediate purchase. */
 export type Terms = {
-  legId: bigint;
+  legId?: bigint;
   flowId: string;
   requestId: string;
   paymentUrl?: string;
@@ -306,6 +307,69 @@ export class SettlementAgent {
   }
 }
 
+/**
+ * Seller side of an immediate purchase: when the ledger will not take a purchase on credit,
+ * the selling agent opens an HSP order payable to its own company's payout address, and
+ * delivers only after HSP reports the payment and the transfer is on chain.
+ */
+export class SellerDesk {
+  readonly hsp: HspSession;
+  readonly L: LedgerView;
+  readonly agent: Address;
+
+  constructor(hsp: HspSession, L: LedgerView, sellerAgent: Address) {
+    this.hsp = hsp;
+    this.L = L;
+    this.agent = sellerAgent;
+  }
+
+  async openPurchase(amount: bigint, label: string): Promise<Terms & { payTo: Address }> {
+    const company = await this.L.agentOf(this.agent);
+    const payTo = (await this.L.member(company)).payout;
+    const t = this.hsp.token;
+    const value = formatUnits(amount, t.decimals);
+    const id = `tabula-buy-${toHex(randomBytes(5)).slice(2)}`;
+    const issuedAt = Date.now();
+    const order = await this.hsp.call(
+      'create_order',
+      {
+        merchant_name: MERCHANT_NAME,
+        pay_to: payTo,
+        cart_mandate: {
+          contents: {
+            id,
+            user_cart_confirmation_required: false,
+            cart_expiry: new Date(Date.now() + 15 * 60_000).toISOString(),
+            merchant_name: MERCHANT_NAME,
+            payment_request: {
+              method_data: [
+                { supported_methods: 'https://www.x402.org/', data: { x402Version: 2, network: t.network, chain_id: t.chainId, contract_address: t.address, coin: t.coin, pay_to: payTo } },
+              ],
+              details: { id, display_items: [{ label, amount: { currency: 'USD', value } }], total: { label: 'Tabula purchase, paid now', amount: { currency: 'USD', value } } },
+            },
+          },
+        },
+      },
+      `order-${id}.json`,
+    );
+    return { flowId: order.flow_id, requestId: order.payment_request_id, paymentUrl: order.payment_url, issuedAt, payTo };
+  }
+
+  /** Paid when HSP says so for our merchant name and the transfer from the buyer's company is on chain. */
+  async isPaid(terms: Terms, buyerAgent: Address, amount: bigint): Promise<{ ok: boolean; status: string; txHash?: Hex }> {
+    const q = await this.hsp.call('query_payment', { flow_id: terms.flowId, expected_merchant_name: MERCHANT_NAME });
+    const status = q?.payment?.status ?? q?.status ?? 'unknown';
+    if (!['payment-safe', 'payment-finalized'].includes(status) || q?.attribution_verified !== true) return { ok: false, status };
+    const buyer = await this.L.agentOf(buyerAgent);
+    const payTo = (await this.L.member(await this.L.agentOf(this.agent))).payout;
+    const txHash = [q?.payment?.tx_hash, q?.payment?.tx_signature, q?.payment?.transaction_hash, q?.tx_hash].find(
+      (h) => typeof h === 'string' && /^0x[0-9a-fA-F]{64}$/.test(h),
+    ) as Hex | undefined;
+    const tr = await findTransfer(this.hsp, txHash, buyer, payTo);
+    return { ok: !!tr && tr.value >= amount, status, txHash: tr?.tx };
+  }
+}
+
 /** Paying side: the debtor company's payment agent. Holds the treasury key, pays only legs. */
 export class PaymentAgent {
   readonly hsp: HspSession;
@@ -318,24 +382,19 @@ export class PaymentAgent {
     this.account = privateKeyToAccount(treasuryKey);
   }
 
-  /** Read the order back from HSP and compare it with the leg on chain. Throws TermsRefused. */
-  async checkTerms(terms: Terms) {
+  /** Read the order back from HSP and compare it with what the ledger says is due. */
+  private async verifyOrder(terms: Terms, payTo: Address, what: string, owed: bigint, subject: string, extra: string[] = []) {
     const t = this.hsp.token;
     const order = await this.hsp.call('get_order', { flow_id: terms.flowId }, `get-${terms.requestId}.json`);
-    const leg = await this.L.getLeg(terms.legId);
-    const { payTo: box, what } = await this.hsp.payToFor(this.L, terms.legId, leg.creditor);
-    const owed = leg.amount - leg.paid;
-    const p: string[] = [];
-    if (leg.status !== 1 && leg.status !== 3) p.push(`leg is not open (status ${leg.status})`);
-    if (getAddress(leg.debtor) !== this.account.address) p.push(`payer: the leg is owed by ${leg.debtor}, not this treasury`);
+    const p = [...extra];
     if (order?.merchant_name !== MERCHANT_NAME) p.push(`merchant_name ${order?.merchant_name}`);
     if (order?.status !== 'payment-required') p.push(`order status ${order?.status}`);
     const methods = (order?.method_data ?? []) as Record<string, unknown>[];
     if (methods.length !== 1) p.push(`${methods.length} payment methods, expected 1`);
     const m = methods[0] ?? {};
-    if (!same(m.pay_to, box)) p.push(`pay_to ${m.pay_to} is not ${what} ${box}`);
-    if (Number(m.chain_id) !== this.hsp.settle.chain.id) p.push(`chain ${m.chain_id}, legs settle on ${this.hsp.settle.chain.id}`);
-    if (!same(m.contract_address, this.hsp.token.address)) p.push(`token ${m.contract_address}, legs settle in ${this.hsp.token.address}`);
+    if (!same(m.pay_to, payTo)) p.push(`pay_to ${m.pay_to} is not ${what} ${payTo}`);
+    if (Number(m.chain_id) !== this.hsp.settle.chain.id) p.push(`chain ${m.chain_id}, payments settle on ${this.hsp.settle.chain.id}`);
+    if (!same(m.contract_address, this.hsp.token.address)) p.push(`token ${m.contract_address}, payments settle in ${this.hsp.token.address}`);
     const usd = order?.payment_amount;
     let asked = -1n;
     try {
@@ -343,18 +402,50 @@ export class PaymentAgent {
     } catch {
       /* not a number */
     }
-    if (asked !== owed) p.push(`amount ${usd?.value} ${usd?.currency}, the leg owes ${formatUnits(owed, t.decimals)}`);
+    if (asked !== owed) p.push(`amount ${usd?.value} ${usd?.currency}, ${subject} is ${formatUnits(owed, t.decimals)}`);
     const mods = order?.cartmandate?.contents?.payment_request?.details?.modifiers;
     if (Array.isArray(mods) && mods.length) p.push('the order carries a surcharge');
-    if (p.length) throw new TermsRefused(`terms do not match ledger leg ${terms.legId}: ${p.join('; ')}`);
+    if (p.length) throw new TermsRefused(`terms do not match ${subject}: ${p.join('; ')}`);
+    return order;
+  }
+
+  /** A settlement leg: the order must match the leg on chain. Throws TermsRefused. */
+  async checkTerms(terms: Terms) {
+    if (terms.legId === undefined) throw new TermsRefused('terms name no ledger leg');
+    const leg = await this.L.getLeg(terms.legId);
+    const { payTo: box, what } = await this.hsp.payToFor(this.L, terms.legId, leg.creditor);
+    const owed = leg.amount - leg.paid;
+    const p: string[] = [];
+    if (leg.status !== 1 && leg.status !== 3) p.push(`leg is not open (status ${leg.status})`);
+    if (getAddress(leg.debtor) !== this.account.address) p.push(`payer: the leg is owed by ${leg.debtor}, not this treasury`);
+    const order = await this.verifyOrder(terms, box, what, owed, `ledger leg ${terms.legId}`, p);
     return { order, leg, box, owed };
   }
 
-  /** Check the terms, cap the fee, sign the EIP-3009 authorization, submit, wait for finality. */
+  /** Pay a settlement leg through HSP after checking the terms against the ledger. */
   async payTerms(terms: Terms): Promise<Payment> {
+    const { box, owed } = await this.checkTerms(terms);
+    return this.payOrder(terms, box, owed, `leg ${terms.legId}`);
+  }
+
+  /**
+   * Pay for a purchase the ledger would not take on credit (over the limit, frozen, agent cap).
+   * The seller's agent opened the order; this company's payment agent pays it only if the
+   * recipient is the payout address the ledger has for the seller agent's company and the
+   * amount is what the buying agent was quoted.
+   */
+  async payPurchase(terms: Terms, sellerAgent: Address, quoted: bigint): Promise<Payment> {
+    const seller = await this.L.agentOf(sellerAgent);
+    if (/^0x0{40}$/.test(seller)) throw new TermsRefused(`seller agent ${sellerAgent} belongs to no member`);
+    const payTo = (await this.L.member(seller)).payout;
+    await this.verifyOrder(terms, payTo, "the seller company's payout address", quoted, 'the quoted price');
+    return this.payOrder(terms, payTo, quoted, 'purchase');
+  }
+
+  /** Fee check, prepare, field-by-field check of what is signed, sign, submit, wait. */
+  private async payOrder(terms: Terms, box: Address, owed: bigint, subject: string): Promise<Payment> {
     const t = this.hsp.token;
     const payer = this.account.address;
-    const { box, owed } = await this.checkTerms(terms);
     const maxFee = BigInt(process.env.TABULA_HSP_MAX_FEE ?? (10n ** BigInt(t.decimals)).toString());
 
     // quote first: HSP adds the network fee on top when it does not advance gas
@@ -370,8 +461,8 @@ export class PaymentAgent {
       `fee-${terms.requestId}.json`,
     );
     const quoted = BigInt(quote?.token_total_raw ?? -1);
-    if (quoted < owed) throw new TermsRefused(`quote ${quoted} is below the leg ${owed}; the leg would stay short`);
-    if (quoted - owed > maxFee) throw new TermsRefused(`fee ${quoted - owed} on top of leg ${terms.legId} is over the cap ${maxFee}`);
+    if (quoted < owed) throw new TermsRefused(`quote ${quoted} is below ${subject} ${owed}; it would stay short`);
+    if (quoted - owed > maxFee) throw new TermsRefused(`fee ${quoted - owed} on top of ${subject} is over the cap ${maxFee}`);
 
     const prep = await this.hsp.call('prepare_payment', { flow_id: terms.flowId, payer, protocol: t.protocol }, `prepare-${terms.requestId}.json`);
     const e = prep.eip712 as { domain: any; types: Record<string, { name: string; type: string }[]>; primaryType: string; message: any };
@@ -387,10 +478,10 @@ export class PaymentAgent {
     if (value < owed) p.push(`authorization value ${value} < leg ${owed}`);
     if (value > owed + maxFee) p.push(`authorization value ${value} > leg ${owed} + fee cap ${maxFee}`);
     if (BigInt(prep.token_total_raw) !== value) p.push(`token_total_raw ${prep.token_total_raw} != signed value ${value}`);
-    if (p.length) throw new TermsRefused(`refusing to sign HSP payment for leg ${terms.legId}: ${p.join('; ')}`);
+    if (p.length) throw new TermsRefused(`refusing to sign HSP payment for ${subject}: ${p.join('; ')}`);
 
     await confirm([
-      `leg ${terms.legId}, HSP request ${terms.requestId}`,
+      `${subject}, HSP request ${terms.requestId}`,
       `recipient (${this.hsp.mode === 'box' ? 'leg settlement address' : 'creditor payout       '}): ${box}`,
       `payer (company treasury):           ${payer}`,
       `token_total_raw:                    ${value} (leg ${owed}, fee ${value - owed})`,

@@ -25,7 +25,7 @@ TABULA_CHAIN=local TABULA_RPC="$RPC" TABULA_RAIL=hsp TABULA_HSP_CONFIRM=auto HSP
 CODE=$?
 grep -E 'checks:|refus|over the cap|HSP tabula|FAILED|NO  ' /tmp/hsp-rail.log | head -20
 if [ "${EXPECT:-pass}" = "fail" ]; then
-  grep -qE 'TermsRefused.*(refusing to sign HSP payment|fee [0-9]+ on top of leg [0-9]+ is over the cap)' /tmp/hsp-rail.log && { echo "refused as expected"; exit 0; }
+  grep -qE 'TermsRefused.*(refusing to sign HSP payment|fee [0-9]+ on top of (leg [0-9]+|purchase) is over the cap)' /tmp/hsp-rail.log && { echo "refused as expected"; exit 0; }
   echo "expected a refusal"; exit 1
 fi
 exit $CODE
