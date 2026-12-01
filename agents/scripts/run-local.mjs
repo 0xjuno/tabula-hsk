@@ -5,7 +5,8 @@
 //
 // Starts a local chain (anvil), deploys the ledger, runs the three agents through a full cycle
 // (credit purchases, an over-limit rejection, netting, settlement over the HSP rail, an overdue
-// freeze), then serves the dashboard on the result and keeps running until Ctrl+C.
+// freeze), then serves the dashboard on the result, with this run's results file for the HSP
+// side, and keeps running until Ctrl+C.
 //
 // Locally the HSP rail talks to a stand-in server (agents/test/fake-hsp.ts) that answers the
 // same eight tools with the shapes HashKey's QA server returns. It is not HashKey's server;
@@ -16,7 +17,7 @@
 //
 // Needs Node 22.18+ and Foundry (anvil, forge): https://getfoundry.sh
 import { spawn, spawnSync } from 'node:child_process';
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as netServer } from 'node:net';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
@@ -118,8 +119,15 @@ if (rail !== 'mock') {
 }
 
 // 4. demo
+const startedAt = Date.now();
 const demo = spawnSync(process.execPath, ['src/demo.ts'], { cwd: join(root, 'agents'), env: { ...process.env, ...env }, stdio: 'inherit' });
 if (exitAfter || demo.status !== 0) stop(demo.status ?? 1);
+// the results file this run just wrote, so the dashboard can show its HSP side (pay-now, refused orders)
+const resultsDir = join(root, 'demo', 'results');
+const results = readdirSync(resultsDir)
+  .filter((f) => f.startsWith('local-') && f.endsWith('.json') && statSync(join(resultsDir, f)).mtimeMs >= startedAt)
+  .sort()
+  .pop();
 
 // 5. dashboard on the result
 run(process.execPath, ['agents/scripts/dashboard-config.mjs'], { ...env, DASHBOARD_OUT: join(root, 'dashboard', 'config.local.json') }, { quiet: true });
@@ -128,12 +136,13 @@ const webPort = await freePort(8099);
 createServer((req, res) => {
   const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^([/\\])+/, '');
   let file = join(root, path);
-  if (!file.startsWith(root) || !/^(dashboard|agents[/\\]abi)([/\\]|$)/.test(path)) return res.writeHead(404).end();
+  if (!file.startsWith(root) || !/^(dashboard|agents[/\\]abi|demo[/\\]results)([/\\]|$)/.test(path)) return res.writeHead(404).end();
   if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
   if (!existsSync(file)) return res.writeHead(404).end();
   res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' });
   createReadStream(file).pipe(res);
 }).listen(webPort, '127.0.0.1', () => {
-  console.log(`\ndashboard: http://127.0.0.1:${webPort}/dashboard/?config=config.local.json`);
+  const evidence = results ? `&evidence=../demo/results/${results}` : '';
+  console.log(`\ndashboard: http://127.0.0.1:${webPort}/dashboard/?config=config.local.json${evidence}`);
   console.log('chain and dashboard keep running; Ctrl+C to stop');
 });

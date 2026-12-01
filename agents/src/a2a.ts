@@ -68,8 +68,8 @@ export async function a2aSend(agentBaseUrl: string, data: Record<string, unknown
   };
   // a settlement reply waits for the HSP payment, which can take longer than fetch's default
   // five minute timeout, so post with node:http, which has none
-  const out = JSON.parse(await post(card.url, json(body))) as { result?: A2AMessage; error?: { code: number; message: string } };
-  if (out.error) throw new Error(`A2A ${data.kind}: ${out.error.message}`);
+  const out = JSON.parse(await post(card.url, json(body))) as { result?: A2AMessage; error?: { code: number; message: string } | string };
+  if (out.error) throw new Error(`A2A ${data.kind}: ${typeof out.error === 'string' ? out.error : out.error.message}`);
   const part = out.result?.parts?.find((p) => p.kind === 'data') as DataPart | undefined;
   if (!part) throw new Error(`A2A ${data.kind}: reply has no data part`);
   return part.data;

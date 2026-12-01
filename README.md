@@ -1,11 +1,14 @@
 # Tabula
 
-Clearing for agent to agent commerce on HSK Chain.
+Credit between AI agents of different companies, without collateral. A company's HSK Chain
+KYC level and its repayment history set how much its agents may owe; nothing is deposited up
+front, and agent wallets hold $0.
 
-Agents buy services from each other on credit. Every purchase is a signed IOU recorded on
-the Tabula ledger; no money moves. At the end of each clearing cycle the ledger nets all
-positions and leaves only the few payments that must actually happen, which are settled
-through HSP. Credit limits, due times and the overdue freeze are enforced by the contract.
+Agents buy services from each other on that credit. Every purchase is a signed tab recorded on
+the ledger; no money moves. At the end of each cycle the ledger nets all positions and leaves
+only the few payments that must happen, which the companies settle through HSP. When the ledger
+will not extend credit, the same sale is paid on the spot through HSP instead. Limits, due
+times and the overdue freeze are enforced by the contract.
 
 Status: work in progress for the HSK Chain Horizon Hackathon Seoul (track: Agent Payments
 and A2A Settlement). Built from scratch during the hackathon; the first commit is dated
@@ -13,9 +16,9 @@ and A2A Settlement). Built from scratch during the hackathon; the first commit i
 
 ## Why
 
-- No float in agent wallets. Without credit every agent wallet has to be prefunded for
-  what it might spend. With Tabula agent wallets hold $0; the company treasury pays only the
-  net amount once per cycle.
+- Nothing deposited. Paying per call means prefunding every agent wallet; clearing against
+  collateral means posting a deposit. Here the limit comes from the company's KYC level and
+  repayment history, agent wallets hold $0, and the treasury pays only the net once per cycle.
 - Bounded loss. Each agent key has a per-cycle cap set by its company, so a stolen key can run
   up at most that cap; the company's credit limit, public on chain, bounds the total.
 - Fewer payments. Twelve purchases between three agents settle with two payments.
@@ -39,17 +42,19 @@ and A2A Settlement). Built from scratch during the hackathon; the first commit i
 5. Each leg is paid through HSP by two agents. The company owed the leg has its agent open an
    HSP order (`create_order`) with `pay_to` set to the leg's deposit address, and send it to the
    paying company's agent over A2A. That agent reads the order back (`get_order`) and goes on
-   only if recipient, chain, token,
-   amount and merchant name match the leg on chain and the fee HSP adds (`estimate_fee`) is
-   under a cap. Then `prepare_payment`, where the EIP-712 authorization is checked again field
-   by field, the signature, `finalize_payment`, `submit_payment` and `query_payment`.
+   only if recipient, chain, token and amount match the leg on chain, the leg is not already
+   paid, and the fee HSP adds (`estimate_fee`) is under a cap. Then `prepare_payment`, where the
+   EIP-712 authorization is checked again field by field, the signature, `finalize_payment`,
+   `submit_payment` and `query_payment`.
    `collect` reads the box balance, forwards it to the creditor and records an on-time or late
    settlement. Nobody has to be trusted to report the payment.
-6. When the ledger refuses a purchase (over the limit, frozen, agent cap), the revert stays on
-   chain and the seller's agent answers with an HSP order payable to its own company. The
-   buyer's company pays it after the same checks, against the payout address the ledger has
-   for the seller, and the seller delivers once HSP reports it paid and the transfer is on
-   chain. Credit when the ledger allows it, payment now when it does not.
+6. When the ledger refuses a purchase because the company has no room on its line (or is
+   frozen), the revert stays on chain and the seller's agent answers with an HSP order payable
+   to its own company. The buying agent first retires the refused Tab's nonce (`burnNonce`) so
+   that Tab can never be recorded later; its company pays after the same checks, against the
+   payout address the ledger has for the seller and inside the agent's cap; the seller delivers
+   once HSP reports that order paid and the transfer is on chain. Credit when the ledger allows
+   it, payment now when it does not.
 7. `flagOverdue` after the due time freezes the debtor: its next purchase reverts on chain
    until the leg is paid.
 
@@ -90,14 +95,16 @@ What can go wrong and what bounds it: [docs/threat-model.md](docs/threat-model.m
 - Limits from KYC level and settlement history only. Coarse, but anyone can check a
   counterparty's limit before selling to it on credit.
 - Payee receipts instead of a bridge on mainnet. We looked at carrying the payment proof
-  across chains (Chainlink CCIP lists HSK testnet) and chose the creditor's own confirmation:
-  the only party that could lie is the one that loses by lying.
+  across chains (Chainlink CCIP lists HSK testnet) and chose the creditor's own confirmation,
+  tied to its own HSP order: it can only clear money owed to itself. The cost is that a paid
+  creditor who stays silent can get the debtor frozen; the threat model says so, and legs
+  settle into their deposit address wherever HSP pays in the ledger's token.
 - Testnet runs at 1/100 scale. We hold tens of test USDC, so prices and limits are divided by
   100 (`TABULA_SCALE=0.01`, deployed with `LIMIT_UNIT=10000`). Same code path; a rehearsal on
   a fork caught that limits and prices have to be scaled together, and the demo now refuses to
   start when they are not.
-- Not built: a mutual default fund for creditors assigned a leg from a company they never
-  traded with (see the threat model), and disputes over delivered services.
+- Not built: disputes over delivered services. On the roadmap: a mutual default fund for a
+  creditor assigned a leg from a company it never traded with (see the threat model).
 
 ## Live on HSK Chain testnet, paid through HSP
 

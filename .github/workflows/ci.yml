@@ -53,6 +53,9 @@ jobs:
           PORT=8550 HSP_PORT=4904 FAKE_HSP_TAMPER=value EXPECT=fail bash agents/scripts/hsp-rail-local.sh
           PORT=8551 HSP_PORT=4905 FAKE_HSP_FEE=41 TABULA_SETTLE=receipt bash agents/scripts/hsp-rail-local.sh
 
+      - name: attacks on our own settlement path (all must be stopped)
+        run: PORT=8552 HSP_PORT=4906 TABULA_PORT=4871 bash agents/scripts/attacks-local.sh
+
       - name: one command from the repository root (npm install, npm run demo)
         run: |
           npm install --no-audit --no-fund

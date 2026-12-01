@@ -73,8 +73,9 @@ const COMPANIES = [
 ] as const;
 
 const unit = 10 * scale; // dollars per unit
-// Most one agent key may buy per cycle. The demo agents buy at most $370 gross in a cycle.
-const AGENT_CAP_USD = 500;
+// Most one agent key may spend per cycle, on credit and paid now together. The busiest demo
+// agent spends $520 in one cycle (compute-agent: $270 on credit, then $250 paid now).
+const AGENT_CAP_USD = 600;
 const agents = [
   new Agent('research-agent', keys.AGENT_A, [{ id: 'market-brief', title: 'Market brief', priceUsd: unit }], c, d),
   new Agent('translate-agent', keys.AGENT_B, [{ id: 'translate', title: 'Translation', priceUsd: unit }], c, d),
@@ -236,16 +237,17 @@ async function moneyOf(a: Address): Promise<bigint> {
 }
 
 // Book a payment on the ledger. Box mode: anyone (here the keeper) calls collect and the ledger
-// reads the deposit address. Receipt mode: the creditor's agent checks the transfer on the
-// chain HSP paid on and confirms it; nobody else can.
-async function book(legId: bigint, p: Payment, creditor: Role) {
+// reads the deposit address. Receipt mode: the creditor's agent looks up its own HSP order (the
+// terms it issued), checks the transfer on the chain HSP paid on and confirms it; nobody else can.
+async function book(legId: bigint, creditor: Role, terms?: import('./hsp.ts').Terms) {
   if (hspGw?.hsp.mode !== 'receipt') {
     await tx('DEPLOYER', d.ledger, ledgerAbi, 'collect', [legId], `collect leg ${legId} into ${company(creditor)}`);
     return;
   }
-  const r = await hspGw.creditorAgent(keys[creditor]).confirmReceipt(legId, p);
+  if (!terms) throw new Error(`leg ${legId}: receipt mode needs the creditor's own HSP terms`);
+  const r = await hspGw.creditorAgent(keys[creditor]).confirmReceipt(legId, terms);
   step('tx', {
-    label: `${company(creditor)} confirms leg ${legId} paid (HSP ${p.requestId}, chain ${hspGw.hsp.settle.chain.id} tx ${r.paymentTx})`,
+    label: `${company(creditor)} confirms leg ${legId} paid (HSP ${terms.requestId}, chain ${hspGw.hsp.settle.chain.id} tx ${r.paymentTx})`,
     from: creditor, fn: 'confirmPaid', txHash: r.hash, ok: r.ok, gasUsed: r.receipt.gasUsed.toString(),
     paymentChainId: hspGw.hsp.settle.chain.id, paymentTx: r.paymentTx, paymentExplorer: explorerTx(hspGw.hsp.settle.chain, r.paymentTx),
   });
@@ -271,6 +273,7 @@ async function termsOverA2A(legId: bigint, override?: { payTo?: Address; amount?
     from: company(creditor.owner),
   });
   if (ans.kind === 'tabula/settlement-refused') return { terms, refused: String(ans.reason) };
+  if (ans.kind === 'tabula/settlement-failed') throw new Error(`leg ${legId}: payment failed: ${String(ans.reason)}`);
   if (ans.kind !== 'tabula/settlement-paid') throw new Error(`leg ${legId}: unexpected A2A reply ${String(ans.kind)}`);
   const p = ans.payment as Payment;
   return { terms, payment: { ...p, amount: BigInt(String(p.amount)) } as Payment };
@@ -330,10 +333,12 @@ async function settleCycle(gw: SettlementGateway, cycleId: bigint, payNow: (debt
     log(`  leg ${id}  ${company(co.owner)} → ${company(cr.owner)}  ${fmt(leg.amount)}  ${where}`);
     if (!payNow(leg.debtor)) continue;
     let p: Payment;
+    let terms: import('./hsp.ts').Terms | undefined;
     if (hspGw) {
       const r = await termsOverA2A(id);
       if (!r.payment) throw new Error(`leg ${id}: honest terms refused: ${r.refused}`);
       p = r.payment;
+      terms = r.terms;
     } else {
       p = await gw.payLeg(id, keys[co.owner], keys[cr.owner]);
     }
@@ -344,7 +349,7 @@ async function settleCycle(gw: SettlementGateway, cycleId: bigint, payNow: (debt
     });
     const took = p.seconds !== undefined ? ` in ${p.seconds}s` : '';
     log(`        paid via ${p.rail}${hspGw ? ", terms over A2A" : ""}: ${p.status}${took}  ${p.txHash ? sh(p.txHash) : (p.reference ?? '').slice(0, 40)}`);
-    await book(id, p, cr.owner);
+    await book(id, cr.owner, terms);
   }
   return { cy, legIds, payments };
 }
@@ -404,10 +409,15 @@ async function main() {
     let delivered = false;
     if (pn) {
       log(`  translate-agent: no credit, pay now through HSP (${pn.requestId})`);
+      // first retire the refused Tab: its signed call is public and could be replayed later
+      const burn = await C.burnTab(BigInt(over.tabNonce!));
+      step('tx', { label: 'compute-agent burns the nonce of its refused Tab', from: 'AGENT_C', fn: 'burnNonce', txHash: burn.hash, ok: burn.ok, gasUsed: burn.receipt.gasUsed.toString() });
+      if (!burn.ok) throw new Error(`burnNonce failed: ${burn.error}`);
       const p = await hspGw.paymentAgent(keys.OWNER_C).payPurchase(
         { flowId: pn.flowId, requestId: pn.requestId, paymentUrl: pn.paymentUrl, issuedAt: pn.issuedAt },
         pn.sellerAgent,
         BigInt(over.amount),
+        { agent: C.address, tabNonce: BigInt(over.tabNonce!) },
       );
       const done = await C.paid(B.url, pn.flowId);
       delivered = done.ok && done.paidVia === 'hsp';
@@ -473,15 +483,17 @@ async function main() {
     log('\n[5] Company C pays late, is unfrozen with a smaller line');
     const leg = await L.getLeg(legC);
     let p: Payment;
+    let terms: import('./hsp.ts').Terms | undefined;
     if (hspGw) {
       const r = await termsOverA2A(legC);
       if (!r.payment) throw new Error(`leg ${legC}: honest terms refused: ${r.refused}`);
       p = r.payment;
+      terms = r.terms;
     } else {
       p = await gw.payLeg(legC, keys.OWNER_C, keys[COMPANIES.find((x) => addr(x.owner) === leg.creditor)!.owner]);
     }
     step('payment', { legId: legC.toString(), rail: p.rail, payer: 'Company C', amount: p.amount.toString(), status: p.status, reference: p.reference, txHash: p.txHash, hspRequestId: p.requestId, seconds: p.seconds, late: true });
-    await book(legC, p, COMPANIES.find((x) => addr(x.owner) === leg.creditor)!.owner);
+    await book(legC, COMPANIES.find((x) => addr(x.owner) === leg.creditor)!.owner, terms);
     const after = await L.member(addr('OWNER_C'));
     log(`  Company C frozen: ${after.frozen}, late ${after.lateLegs}, flags ${after.overdueFlags}, new limit ${fmt(await L.creditLimit(addr('OWNER_C')))}`);
     result.overdue = { legId: legC.toString(), frozenAfterFlag: mC.frozen, frozenAfterPay: after.frozen, limitAfter: (await L.creditLimit(addr('OWNER_C'))).toString() };

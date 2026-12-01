@@ -38,6 +38,7 @@ export type PurchaseOutcome = {
   output?: string;
   payNow?: PayNow; // credit refused: pay this HSP order now
   paidVia?: 'credit' | 'hsp';
+  tabNonce?: string; // set by the buyer: the nonce of the Tab it signed
 };
 
 /** What a seller needs to take payment now through HSP (implemented by hsp.ts SellerDesk). */
@@ -52,7 +53,9 @@ export interface Treasury {
   payTerms(terms: { legId?: bigint; flowId: string; requestId: string; paymentUrl?: string; issuedAt: number }): Promise<unknown>;
 }
 
-const CREDIT_REFUSED = /^(CreditLimitExceeded|MemberIsFrozen|AgentCapExceeded)\b/;
+// Pay now is offered when the company has no room on its line. An agent over its own cap gets
+// nothing: the cap is there to stop that key, not to move its spending to cash.
+const CREDIT_REFUSED = /^(CreditLimitExceeded|MemberIsFrozen)\b/;
 
 type Quote = { tab: Tab; service: Service; expires: number };
 
@@ -149,6 +152,14 @@ export class Agent {
   }
 
   private async a2a(rpc: { id?: unknown; method?: string; params?: { message?: A2AMessage } }) {
+    try {
+      return await this.a2aHandle(rpc);
+    } catch (e) {
+      return { jsonrpc: '2.0', id: rpc.id ?? null, error: { code: -32000, message: (e as Error).message } };
+    }
+  }
+
+  private async a2aHandle(rpc: { id?: unknown; method?: string; params?: { message?: A2AMessage } }) {
     const ok = (result: unknown) => ({ jsonrpc: '2.0', id: rpc.id ?? null, result });
     const err = (code: number, message: string) => ({ jsonrpc: '2.0', id: rpc.id ?? null, error: { code, message } });
     if (rpc.method !== 'message/send') return err(-32601, `method not found: ${rpc.method}`);
@@ -166,13 +177,17 @@ export class Agent {
         return ok(reply({ kind: 'tabula/purchase-result', ...(await this.deliverPaid(String(d.flowId))) }, ctx));
       case 'tabula/settlement-terms': {
         if (!this.treasury) return err(-32602, 'this agent does not take settlement terms');
-        const terms = { legId: d.legId === undefined ? undefined : BigInt(String(d.legId)), flowId: String(d.flowId), requestId: String(d.requestId), paymentUrl: d.paymentUrl as string | undefined, issuedAt: Number(d.issuedAt ?? Date.now()) };
+        // ids from another company end up in file names and HSP calls: plain characters only
+        if (!/^\d{1,12}$/.test(String(d.legId)) || !/^[A-Za-z0-9-]{8,64}$/.test(String(d.flowId)) || !/^[A-Za-z0-9._-]{1,64}$/.test(String(d.requestId)))
+          return err(-32602, 'legId, flowId or requestId is malformed');
+        // the issue time is ours (when the terms arrived), not whatever the sender claims
+        const terms = { legId: BigInt(String(d.legId)), flowId: String(d.flowId), requestId: String(d.requestId), issuedAt: Date.now() };
         try {
           const payment = await this.treasury.payTerms(terms);
           return ok(reply({ kind: 'tabula/settlement-paid', legId: d.legId, payment }, ctx));
         } catch (e) {
-          if ((e as Error).name !== 'TermsRefused') throw e;
-          return ok(reply({ kind: 'tabula/settlement-refused', legId: d.legId, requestId: d.requestId, reason: (e as Error).message }, ctx));
+          const kind = (e as Error).name === 'TermsRefused' ? 'tabula/settlement-refused' : 'tabula/settlement-failed';
+          return ok(reply({ kind, legId: d.legId, requestId: d.requestId, reason: (e as Error).message }, ctx));
         }
       }
       default:
@@ -252,6 +267,13 @@ export class Agent {
     if (quote.ledger.toLowerCase() !== this.d.ledger.toLowerCase() || quote.chainId !== this.c.chain.id)
       throw new Error('seller quoted a different ledger');
     const tab = tabFromJson(quote.tab);
+    // sign only the advertised price: catalog price x units, and only to the agent we asked
+    const catalog = (await a2aSend(sellerUrl, { kind: 'tabula/catalog' })) as unknown as { address: Address; services: Service[] };
+    const listed = catalog.services?.find((s) => s.id === service);
+    if (!listed) throw new Error(`seller does not list ${service}`);
+    if (tab.amount !== usd(listed.priceUsd * units)) throw new Error(`quote ${tab.amount} does not match the listed price ${usd(listed.priceUsd * units)}`);
+    if (tab.sellerAgent.toLowerCase() !== catalog.address.toLowerCase()) throw new Error('quote names another seller agent');
+    if (tab.buyerAgent.toLowerCase() !== this.address.toLowerCase()) throw new Error('quote names another buyer agent');
     tab.nonce = BigInt(toHex(randomBytes(32)));
 
     const account = privateKeyToAccount(this.key);
@@ -263,7 +285,17 @@ export class Agent {
     });
     const out = (await a2aSend(sellerUrl, { kind: 'tabula/purchase', tab: JSON.parse(jsonOut(tab)), signature })) as unknown as PurchaseOutcome;
     out.buyer = this.name;
+    out.tabNonce = tab.nonce.toString(); // ours, not the seller's word
     return out;
+  }
+
+  /**
+   * Retire the nonce of a Tab the ledger refused, so the signed Tab (public in the failed
+   * transaction) can never be recorded later. Done before the company pays for the same
+   * purchase another way.
+   */
+  async burnTab(nonce: bigint): Promise<SendResult> {
+    return send(this.c, this.key, this.d.ledger, ledgerAbi, 'burnNonce', [nonce]);
   }
 
   /** Tell the seller its HSP order was paid (by this agent's company) and collect the service. */

@@ -140,13 +140,23 @@ const tools: Record<string, (a: any) => Promise<any>> = {
     return { status: 'payment-submitted', flow_id: o.flowId };
   },
   async query_payment(a) {
-    const o = orders.get(a.flow_id)!;
+    const o = orders.get(a.flow_id);
+    if (!o) throw new Error('order not found');
     return {
       attribution_verified: a.expected_merchant_name === o.merchant,
       expected_merchant_name: a.expected_merchant_name,
       flow_id: o.flowId,
       merchant_name: o.merchant,
-      payment: { flow_id: o.flowId, payment_request_id: o.requestId, status: o.status, tx_hash: o.tx ?? '' },
+      payment: {
+        chain: `eip155:${chain.id}`,
+        flow_id: o.flowId,
+        payer_address: o.message?.from,
+        payment_request_id: o.requestId,
+        status: o.status,
+        to_pay_address: o.message?.to ?? o.payTo,
+        token_address: d.token.toLowerCase(),
+        tx_signature: o.tx ?? '',
+      },
       payment_request_id: o.requestId,
       status: o.status,
     };
