@@ -139,8 +139,10 @@ const tools = [
       const leg = await L.getLeg(id);
       if (leg.debtor !== company) throw new Error('this leg is not owed by this company');
       if (leg.status === 2) throw new Error('leg already settled');
-      const payTo: Address = await L.settlementAddress(id);
-      const p = await (await rail()).pay(keys[ownerRole], payTo, leg.amount - leg.paid, `tabula leg ${id}`);
+      // the company owed this leg issues the HSP terms; in this local setup its key is here too
+      const creditorRole = (['OWNER_A', 'OWNER_B', 'OWNER_C'] as Role[]).find((r) => privateKeyToAccount(keys[r]).address === leg.creditor);
+      if (!creditorRole) throw new Error(`no local agent for creditor ${leg.creditor}`);
+      const p = await (await rail()).payLeg(id, keys[ownerRole], keys[creditorRole]);
       const col = await send(c, keys.DEPLOYER, d.ledger, ledgerAbi, 'collect', [id]);
       const after = await L.getLeg(id);
       return { payment: { ...p, amount: fmt(p.amount) }, collectTx: explorerTx(chain, col.hash), legStatus: LEG[after.status] };

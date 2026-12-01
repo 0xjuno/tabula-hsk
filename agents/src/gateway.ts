@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { hashDomain, parseAbi, toHex, type Address, type Hex, type TypedDataDomain } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { type Clients, type Deployment } from './chain.ts';
-import { send, tokenAbi } from './ledger.ts';
+import { LedgerView, send, tokenAbi } from './ledger.ts';
 
 export type Payment = {
   rail: 'mock' | 'hsp';
@@ -17,13 +17,19 @@ export type Payment = {
   payTo: Address;
   amount: bigint;
   txHash?: Hex;
-  reference?: string; // HSP flow id / payment request id
+  reference?: string; // HSP payment request id
   status: string;
+  flowId?: string;
+  requestId?: string;
+  attributionVerified?: boolean;
+  seconds?: number; // create_order to the last status seen
+  timeline?: Record<string, number>; // seconds from create_order to each HSP status
 };
 
 export interface SettlementGateway {
   readonly rail: Payment['rail'];
-  pay(payerKey: Hex, payTo: Address, amount: bigint, memo: string): Promise<Payment>;
+  /** Pay what is still owed on a leg into its settlement address. */
+  payLeg(legId: bigint, debtorKey: Hex, creditorKey: Hex): Promise<Payment>;
 }
 
 const TWA_TYPES = {
@@ -90,8 +96,12 @@ export class MockGateway implements SettlementGateway {
     this.gatewayKey = gatewayKey;
   }
 
-  async pay(payerKey: Hex, payTo: Address, amount: bigint): Promise<Payment> {
-    const payer = privateKeyToAccount(payerKey);
+  async payLeg(legId: bigint, debtorKey: Hex): Promise<Payment> {
+    const L = new LedgerView(this.c, this.d);
+    const leg = await L.getLeg(legId);
+    const payTo = await L.settlementAddress(legId);
+    const amount = leg.amount - leg.paid;
+    const payer = privateKeyToAccount(debtorKey);
     const latest = await this.c.pub.getBlock({ blockTag: 'latest' });
     const message = {
       from: payer.address,

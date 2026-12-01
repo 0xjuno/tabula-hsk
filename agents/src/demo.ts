@@ -33,6 +33,7 @@ const d = loadDeployment(chain);
 const keys = loadKeys(chain);
 const L = new LedgerView(c, d);
 const scale = Number(process.env.TABULA_SCALE ?? '1');
+let hspGw: import('./hsp.ts').HspGateway | undefined;
 const isLocal = chain.id === 31337;
 const addr = (r: Role) => privateKeyToAccount(keys[r]).address;
 
@@ -196,7 +197,43 @@ async function trade(buyer: Agent, seller: Agent, units: number, note = ''): Pro
   return out;
 }
 
-async function settleCycle(gw: SettlementGateway, cycleId: bigint, payNow: (debtor: Address) => boolean) {
+// HSP rail only: the company owed a leg sends dishonest terms (its own wallet instead of the
+// leg's deposit address, then double the amount). The paying company's agent must refuse
+// both before it signs anything, and the deposit address must stay empty.
+async function tamperedTerms(legId: bigint) {
+  const { TermsRefused } = await import('./hsp.ts');
+  const leg = await L.getLeg(legId);
+  const debtor = COMPANIES.find((x) => addr(x.owner) === leg.debtor)!;
+  const creditor = COMPANIES.find((x) => addr(x.owner) === leg.creditor)!;
+  const box = await L.settlementAddress(legId);
+  const before = await L.tokenBalance(box);
+  const issuer = hspGw!.creditorAgent(keys[creditor.owner]);
+  const payer = hspGw!.paymentAgent(keys[debtor.owner]);
+  const attempts = [
+    { name: `pay_to is ${company(creditor.owner)}'s own wallet`, override: { payTo: addr(creditor.owner), note: 'tampered pay_to' } },
+    { name: 'amount is doubled', override: { amount: (leg.amount - leg.paid) * 2n, note: 'tampered amount' } },
+  ];
+  log(`  ${company(creditor.owner)} sends ${company(debtor.owner)} two dishonest HSP orders for leg ${legId}`);
+  let refused = 0;
+  for (const a of attempts) {
+    const terms = await issuer.issueTerms(legId, a.override);
+    try {
+      await payer.payTerms(terms);
+      log(`  !! paid dishonest terms: ${a.name}`);
+    } catch (e) {
+      if (!(e instanceof TermsRefused)) throw e;
+      refused++;
+      const why = e.message.replace(/^.*?: /, '').replace(/0x[0-9a-fA-F]{40}/g, (h) => nameOf(h));
+      log(`  NO  ${a.name}: refused before signing`);
+      log(`      ${why.slice(0, 84)}`);
+      step('refused-terms', { legId: legId.toString(), tamper: a.name, requestId: terms.requestId, flowId: terms.flowId, reason: e.message });
+    }
+  }
+  const after = await L.tokenBalance(box);
+  expect('tampered HSP terms refused before signing', refused === attempts.length && after === before, `${refused}/${attempts.length}, box ${before} -> ${after}`);
+}
+
+async function settleCycle(gw: SettlementGateway, cycleId: bigint, payNow: (debtor: Address) => boolean, opts: { tamper?: boolean } = {}) {
   await waitUntil(await L.cycleEnd(cycleId), `cycle ${cycleId} ends`);
   await tx('DEPLOYER', d.ledger, ledgerAbi, 'closeCycle', [], `keeper closes cycle ${cycleId}`);
   const cy = await L.getCycle(cycleId);
@@ -204,6 +241,7 @@ async function settleCycle(gw: SettlementGateway, cycleId: bigint, payNow: (debt
   const legIds: bigint[] = [];
   for (let i = 0; i < cy.legCount; i++) legIds.push(BigInt(cy.firstLeg + i));
   const payments: Payment[] = [];
+  if (opts.tamper && hspGw && legIds.length) await tamperedTerms(legIds[0]);
   for (const id of legIds) {
     const leg = await L.getLeg(id);
     const box = await L.settlementAddress(id);
@@ -212,10 +250,14 @@ async function settleCycle(gw: SettlementGateway, cycleId: bigint, payNow: (debt
     step('leg', { legId: id.toString(), debtor: co.label, creditor: cr.label, amount: leg.amount.toString(), due: leg.due.toString(), settlementAddress: box });
     log(`  leg ${id}  ${company(co.owner)} → ${company(cr.owner)}  ${fmt(leg.amount)}  deposit address ${sh(box)}`);
     if (!payNow(leg.debtor)) continue;
-    const p = await gw.pay(keys[co.owner], box, leg.amount, `tabula leg ${id}`);
+    const p = await gw.payLeg(id, keys[co.owner], keys[cr.owner]);
     payments.push(p);
-    step('payment', { legId: id.toString(), rail: p.rail, payer: co.label, payTo: box, amount: p.amount.toString(), status: p.status, reference: p.reference, txHash: p.txHash });
-    log(`        paid via ${p.rail}: ${p.status}  ${p.txHash ? sh(p.txHash) : (p.reference ?? '').slice(0, 40)}`);
+    step('payment', {
+      legId: id.toString(), rail: p.rail, payer: co.label, payTo: box, amount: p.amount.toString(), status: p.status, reference: p.reference, txHash: p.txHash,
+      hspRequestId: p.requestId, hspFlowId: p.flowId, attributionVerified: p.attributionVerified, seconds: p.seconds, timeline: p.timeline,
+    });
+    const took = p.seconds !== undefined ? ` in ${p.seconds}s` : '';
+    log(`        paid via ${p.rail}: ${p.status}${took}  ${p.txHash ? sh(p.txHash) : (p.reference ?? '').slice(0, 40)}`);
     await tx('DEPLOYER', d.ledger, ledgerAbi, 'collect', [id], `collect leg ${id} into ${cr.label}`);
   }
   return { cy, legIds, payments };
@@ -230,8 +272,10 @@ async function main() {
   if (rail === 'mock') {
     gw = new MockGateway(c, d, keys.DEPLOYER);
   } else {
-    const { HspGateway } = await import('./hsp.ts');
-    gw = await HspGateway.connect(c, d);
+    const { HspGateway, HSP_MCP_URL, MERCHANT_NAME } = await import('./hsp.ts');
+    hspGw = await HspGateway.connect(c, d);
+    gw = hspGw;
+    result.hsp = { server: new URL(HSP_MCP_URL).host, merchantName: MERCHANT_NAME, token: hspGw.hsp.token.address, network: hspGw.hsp.token.network };
   }
 
   await setup();
@@ -258,7 +302,7 @@ async function main() {
 
   // ---- 3. cycle closes, nets, two payments settle it
   log('\n[3] clearing: net and settle');
-  const s1 = await settleCycle(gw, cycle1, () => true);
+  const s1 = await settleCycle(gw, cycle1, () => true, { tamper: true });
   const treasuryAfter = await Promise.all(COMPANIES.map((co) => L.tokenBalance(addr(co.owner))));
   const prefund = TWELVE.reduce((acc, [, , u]) => acc + usd(u * unit), 0n);
   const summary = {
@@ -282,6 +326,11 @@ async function main() {
   const legsPaid = await Promise.all(s1.legIds.map(async (id) => (await L.getLeg(id)).status === 2));
   expect('both legs verified settled on chain', legsPaid.length === 2 && legsPaid.every(Boolean), JSON.stringify(legsPaid));
   expect('agent wallets never held money', summary.agentWalletsHeld.every((v) => v === '0'), summary.agentWalletsHeld.join(','));
+  if (hspGw) {
+    const called = [...hspGw.hsp.called];
+    (result.hsp as Record<string, unknown>).toolsCalled = called;
+    expect('all eight HSP tools called', called.length === 8, called.join(','));
+  }
 
   if (process.env.TABULA_SKIP_OVERDUE !== '1') {
     // ---- 4. an agent that does not pay is frozen
@@ -302,8 +351,8 @@ async function main() {
 
     log('\n[5] Company C pays late, is unfrozen with a smaller line');
     const leg = await L.getLeg(legC);
-    const p = await gw.pay(keys.OWNER_C, await L.settlementAddress(legC), leg.amount, `tabula leg ${legC} late`);
-    step('payment', { legId: legC.toString(), rail: p.rail, payer: 'Company C', amount: p.amount.toString(), status: p.status, reference: p.reference, txHash: p.txHash, late: true });
+    const p = await gw.payLeg(legC, keys.OWNER_C, keys[COMPANIES.find((x) => addr(x.owner) === leg.creditor)!.owner]);
+    step('payment', { legId: legC.toString(), rail: p.rail, payer: 'Company C', amount: p.amount.toString(), status: p.status, reference: p.reference, txHash: p.txHash, hspRequestId: p.requestId, seconds: p.seconds, late: true });
     await tx('DEPLOYER', d.ledger, ledgerAbi, 'collect', [legC], `collect late leg ${legC}`);
     const after = await L.member(addr('OWNER_C'));
     log(`  Company C frozen: ${after.frozen}, late ${after.lateLegs}, flags ${after.overdueFlags}, new limit ${fmt(await L.creditLimit(addr('OWNER_C')))}`);
