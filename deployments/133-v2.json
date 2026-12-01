@@ -1,0 +1,13 @@
+{
+  "chainId": 133,
+  "cycleSeconds": 120,
+  "deployBlock": 36449149,
+  "deployer": "0x98013C93033E13F2918D4E14B5f1c85172788bb4",
+  "genesis": 1796084954,
+  "kycSbt": "0x9F18e427C93D85328811E048E2efEb864D8541ce",
+  "kycSbtIsMock": true,
+  "ledger": "0x83addeD6E8117a51F78a8DA65852fb1Dd34A56cf",
+  "paymentWindowSeconds": 600,
+  "token": "0x8FE3cB719Ee4410E236Cd6b72ab1fCDC06eF53c6",
+  "tokenIsMock": false
+}
