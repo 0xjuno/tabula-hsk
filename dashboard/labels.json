@@ -1,0 +1,11 @@
+{
+  "133": {
+    "0x090138d9643fc9d46f2f8f787d344d16de44f2a4": "Company A",
+    "0xe32ce6cd215ee02dbe8dd789bd5796e4125a60c7": "Company B",
+    "0xaff8070d88951de626467773dcd4de00833686af": "Company C",
+    "0x547b1a4d87a4a4dbd520f2490346019d1a6a898c": "research-agent",
+    "0xd19afda33a0b4d9c7f418b55ea0dac93a892f4fe": "translate-agent",
+    "0xdb0690031fbcdbcc89401cb2edecbb96273642ef": "compute-agent",
+    "0x98013c93033e13f2918d4e14b5f1c85172788bb4": "keeper"
+  }
+}
