@@ -4,72 +4,114 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tabula Clearing</title>
+<meta name="description" content="Agents from different companies buy from each other on credit. Each cycle the HSK Chain ledger nets every position and only the difference is paid through HSP.">
 <style>
-  /* Design system. Type: 13 meta, 15 body, 20 titles, 40 the one big number. Weights 400 and 600.
-     Spacing on an 8px grid. One accent (net payments). Status colors only with a symbol. */
+  /* Type: 13 meta, 15 body, 20 titles, 40 the three numbers. Weights 400 and 600. 8px grid.
+     One accent, for money that actually moves. Status color always comes with a symbol. */
   :root {
     --bg: #f6f6f4; --panel: #ffffff; --ink: #16181b; --muted: #5f656b; --line: #e2e3e0;
     --accent: #1d4ed8; --ok: #1a7346; --bad: #b42318;
-    --s1: 8px; --s2: 16px; --s3: 24px; --s4: 32px; --s6: 48px;
-    --r: 12px;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --s1: 8px; --s2: 16px; --s3: 24px; --s4: 32px; --s6: 48px; --r: 12px;
+    color-scheme: light;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #111315; --panel: #181b1e; --ink: #eceeef; --muted: #a3a9af; --line: #2a2e33;
-      --accent: #8aa8ff; --ok: #4cc38a; --bad: #ff7a70;
+      --accent: #8aa8ff; --ok: #4cc38a; --bad: #ff7a70; color-scheme: dark;
     }
   }
+  :root[data-theme="dark"] {
+    --bg: #111315; --panel: #181b1e; --ink: #eceeef; --muted: #a3a9af; --line: #2a2e33;
+    --accent: #8aa8ff; --ok: #4cc38a; --bad: #ff7a70; color-scheme: dark;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 400 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 400 15px/1.5 var(--sans); }
   main { max-width: 1120px; margin: 0 auto; padding: var(--s4) var(--s2) var(--s6); }
   h1, h2 { font-size: 20px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+  p { margin: 0; }
   .meta { color: var(--muted); font-size: 13px; }
-  .num { font-variant-numeric: tabular-nums; }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  .mono { font-family: var(--mono); font-size: 13px; }
   a { color: var(--accent); text-decoration: none; }
   a:hover { text-decoration: underline; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
 
   header { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s2); flex-wrap: wrap; }
-  header p { margin: var(--s1) 0 0; max-width: 46em; }
-  .controls { display: flex; gap: var(--s1); align-items: center; }
-  select, button { font: inherit; font-size: 15px; height: 40px; padding: 0 var(--s2); border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 8px; }
+  header p { margin-top: var(--s1); max-width: 44em; }
+  .controls { display: flex; gap: var(--s1); align-items: center; flex-wrap: wrap; }
+  select, button { font: inherit; font-size: 15px; height: 40px; padding: 0 var(--s2); border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 8px; max-width: 100%; }
   button { cursor: pointer; }
+  button:disabled { cursor: default; color: var(--muted); }
 
-  .hero { margin-top: var(--s6); }
-  .big { font-size: 40px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
-  .big .to { color: var(--muted); font-weight: 400; padding: 0 var(--s1); }
-  .hero .lead { margin-top: var(--s1); }
-  .facts { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin-top: var(--s2); color: var(--muted); }
-  .facts b { color: var(--ink); font-weight: 600; }
+  .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); margin-top: var(--s6); }
+  .stat .k { color: var(--muted); font-size: 13px; }
+  .stat .v { font-size: 40px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .stat .s { color: var(--muted); font-size: 13px; }
+  .stat.moved .v { color: var(--accent); }
+  #cycleLine { margin-top: var(--s2); }
 
   section { margin-top: var(--s6); }
-  section > .head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s2); margin-bottom: var(--s2); flex-wrap: wrap; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); margin-bottom: var(--s1); flex-wrap: wrap; }
+  .note { margin-bottom: var(--s2); }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: var(--s3); }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
-  .grid2 > * { min-width: 0; } /* let wide tables scroll inside their card instead of stretching the page */
-  @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+  .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s3); }
+  .grid2 > * { min-width: 0; }
+  .grid2 > div > .head { min-height: 40px; }
+
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; height: 36px; background: var(--panel); color: var(--muted); }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); font-weight: 600; }
+
+  #graphBox { padding: var(--s2); }
+  #graph { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+  #graph text { font-family: var(--sans); }
+  #graph .mono13 { font-family: var(--mono); font-size: 13px; }
+  #graph .t13 { font-size: 13px; } #graph .t15 { font-size: 15px; } #graph .w600 { font-weight: 600; }
+  #graph .g-gross { stroke: var(--muted); stroke-width: 1.25; stroke-dasharray: 5 4; }
+  #graph .g-net { stroke: var(--accent); stroke-width: 4; }
+  #graph .g-head-gross { fill: var(--muted); } #graph .g-head-net { fill: var(--accent); }
+  #graph .g-node { fill: var(--panel); stroke: var(--ink); stroke-width: 1.5; }
+  #graph .g-nodet { fill: var(--ink); }
+  #graph .g-amt { fill: var(--muted); font-variant-numeric: tabular-nums; }
+  #graph .g-card { fill: var(--panel); stroke: var(--line); stroke-width: 1; }
+  #graph a:hover .g-card { stroke: var(--accent); }
+  #graph .g-accent { fill: var(--accent); } #graph .g-muted { fill: var(--muted); }
+  #graph text.ok { fill: var(--ok); } #graph text.bad { fill: var(--bad); } #graph text:not([class*="g-"]):not(.ok):not(.bad) { fill: var(--ink); }
 
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   th, td { text-align: left; padding: var(--s1) var(--s2) var(--s1) 0; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap; }
-  td.wrap { white-space: normal; }
+  td.wrap { white-space: normal; min-width: 14em; }
+  td.wrap.narrow { min-width: 11em; }
   th:last-child, td:last-child { padding-right: 0; }
   th { color: var(--muted); font-size: 13px; font-weight: 400; }
   tr:last-child td { border-bottom: 0; }
   td.r, th.r { text-align: right; }
   .scroll { overflow-x: auto; }
-  .state-ok { color: var(--ok); } .state-bad { color: var(--bad); }
+  .below { margin-top: var(--s1); }
   details summary { cursor: pointer; color: var(--accent); }
   details[open] summary { margin-bottom: var(--s2); }
-
-  svg { display: block; width: 100%; height: auto; }
-  svg text { font-family: inherit; }
-  .t13 { font-size: 13px; } .t15 { font-size: 15px; } .w600 { font-weight: 600; }
-  .halo { paint-order: stroke; stroke: var(--panel); stroke-width: 6px; stroke-linejoin: round; }
 
   #loading, #error { margin-top: var(--s6); }
   #error { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
   [hidden] { display: none !important; }
-  footer { margin-top: var(--s6); }
+  footer { margin-top: var(--s6); overflow-wrap: anywhere; }
+
+  @media (max-width: 900px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 600px) {
+    main { padding-top: var(--s3); }
+    .controls { width: 100%; }
+    .controls select { flex: 1 1 100%; }
+    .stats { grid-template-columns: minmax(0, 1fr); gap: var(--s2); margin-top: var(--s4); }
+    .stat { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: var(--s2); border-bottom: 1px solid var(--line); padding-bottom: var(--s1); }
+    .stat .v { font-size: 28px; grid-column: 2; grid-row: 1 / span 2; }
+    .stat .k, .stat .s { grid-column: 1; }
+    .card { padding: var(--s2); }
+    #graphBox { padding: var(--s1); }
+    td.wrap, td.wrap.narrow { min-width: 10em; }
+  }
 </style>
 </head>
 <body>
@@ -77,10 +119,11 @@
   <header>
     <div>
       <h1>Tabula</h1>
-      <p>AI agents buy from each other on credit. Each cycle the ledger on HSK Chain nets every position, and only the difference is paid through HSP.</p>
+      <p>Agents from different companies buy from each other on credit. Each cycle the ledger on HSK Chain nets every position, and only the difference is paid through HSP.</p>
     </div>
     <div class="controls">
-      <select id="cycle" aria-label="Clearing cycle"></select>
+      <select id="view" aria-label="Ledger" hidden></select>
+      <select id="cycle" aria-label="Clearing cycle" hidden></select>
       <button id="refresh">Refresh</button>
     </div>
   </header>
@@ -89,36 +132,58 @@
   <div id="error" hidden><span id="errmsg"></span><button id="retry">Try again</button></div>
 
   <div id="content" hidden>
-    <div class="hero">
-      <div class="big num" id="heroBig"></div>
-      <div class="lead" id="heroLead"></div>
-      <div class="facts num" id="facts"></div>
+    <div class="stats">
+      <div class="stat"><div class="k">Purchases</div><div class="v" id="nPurchases"></div><div class="s" id="sPurchases"></div></div>
+      <div class="stat moved"><div class="k">Money moved</div><div class="v" id="nMoved"></div><div class="s" id="sMoved"></div></div>
+      <div class="stat"><div class="k">Payments</div><div class="v" id="nPayments"></div><div class="s" id="sPayments"></div></div>
     </div>
+    <p class="meta" id="cycleLine"></p>
 
     <section>
-      <div class="head"><h2>Netting</h2><span class="meta">Left: purchases on credit, per direction. Right: the payments left after netting.</span></div>
-      <div class="card"><svg id="graph" viewBox="0 0 960 360" role="img" aria-label="Purchases between companies and the payments left after netting"></svg></div>
+      <div class="head">
+        <h2>Netting</h2>
+        <div class="seg" role="group" aria-label="Show the cycle">
+          <button id="btnPurchases" aria-pressed="true">Purchases</button><button id="btnSettlement" aria-pressed="false">Settlement</button>
+        </div>
+      </div>
+      <p class="meta note" id="nettingNote"></p>
+      <div class="card" id="graphBox"><svg id="graph" role="img" aria-label="Purchases between companies, or the payments left after netting"></svg></div>
+    </section>
+
+    <section id="legsBox">
+      <div class="head"><h2>Payments after netting</h2></div>
+      <div class="card scroll"><table id="legs"></table></div>
+      <p class="meta below" id="legsNote"></p>
+    </section>
+
+    <section class="grid2" id="refusedRow">
+      <div id="rejectedBox">
+        <div class="head"><h2>Credit refused by the ledger</h2></div>
+        <div class="card scroll"><table id="rejected"></table></div>
+        <p class="meta below" id="rejectedNote"></p>
+      </div>
+      <div id="termsBox">
+        <div class="head"><h2>HSP orders refused before signing</h2></div>
+        <div class="card scroll"><table id="terms"></table></div>
+        <p class="meta below" id="termsNote"></p>
+      </div>
     </section>
 
     <section class="grid2">
       <div>
         <div class="head"><h2>Credit lines</h2></div>
         <div class="card scroll"><table id="members"></table></div>
-        <p class="meta">Limit: KYC SBT level base, raised by on-time and cut by late settlements, halved per overdue flag, enforced by the contract. History: settled on time / late / flagged overdue.</p>
+        <p class="meta below">Limit: KYC SBT level base, raised by on-time and cut by late settlements, halved per overdue flag, enforced by the contract. History: on time / late / flagged overdue.</p>
       </div>
       <div>
-        <div class="head"><h2>Rejected on chain</h2></div>
-        <div class="card scroll"><table id="rejected"></table></div>
+        <div class="head"><h2>Agents</h2></div>
+        <div class="card scroll"><table id="agents"></table></div>
+        <p class="meta below" id="agentsNote"></p>
       </div>
     </section>
 
-    <section>
-      <div class="head"><h2>Payments</h2><span class="meta">Each payment has its own deposit address. The ledger checks the balance there.</span></div>
-      <div class="card scroll"><table id="legs"></table></div>
-    </section>
-
-    <section>
-      <details class="card" id="chargesBox"><summary id="chargesSummary">Purchases in this cycle</summary><div class="scroll"><table id="charges"></table></div></details>
+    <section id="chargesBox">
+      <details class="card"><summary id="chargesSummary"></summary><div class="scroll"><table id="charges"></table></div></details>
     </section>
 
     <footer class="meta" id="foot"></footer>

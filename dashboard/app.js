@@ -1,102 +1,202 @@
-// Tabula dashboard: reads everything from the chain and the explorer, no backend.
-// Config comes from ./config.json (agents/scripts/dashboard-config.mjs), or ?config=<file>.
-import { createPublicClient, http, formatUnits, decodeErrorResult, decodeEventLog } from 'https://cdn.jsdelivr.net/npm/viem@2.21.54/+esm';
+// Tabula dashboard. Reads the ledger from the chain and its logs from the explorer, and the HSP
+// side of each payment from the run's results file. No backend, no keys.
+//
+// Where the config comes from, first match wins:
+//   ?config=<file>   one ledger (npm run demo writes config.local.json)
+//   ./networks.json  every public ledger, written by dashboard/build-site.mjs for GitHub Pages
+//   ./config.json    one ledger (agents/scripts/dashboard-config.mjs)
+// Other parameters: view=<id>, cycle=<n>, state=purchases|settlement, theme=light|dark,
+// live=1 (keep polling), evidence=<file>[,<file>] (results files, for a local run).
+import { createPublicClient, http, formatUnits, decodeErrorResult, decodeEventLog, hexToString } from 'https://cdn.jsdelivr.net/npm/viem@2.21.54/+esm';
+import { drawNetting } from './graph.js';
 
 const $ = (id) => document.getElementById(id);
-const usd = (v, cents = true) =>
-  '$' + Number(formatUnits(BigInt(v), 6)).toLocaleString('en-US', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
-const usdShort = (v) => (BigInt(v) % 1000000n === 0n ? usd(v, false) : usd(v)); // $1,000 not $1,000.00
+const params = new URLSearchParams(location.search);
+if (params.get('theme') === 'dark' || params.get('theme') === 'light') document.documentElement.dataset.theme = params.get('theme');
+
+const usd = (v) => '$' + Number(formatUnits(BigInt(v), 6)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const short = (a) => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : '');
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+const lc = (a) => String(a ?? '').toLowerCase();
+const clock = (unix) => new Date(Number(unix) * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+const day = (unix) => new Date(Number(unix) * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+
 const KYC = ['None', 'Basic', 'Advanced', 'Premium', 'Ultimate'];
 const LEG = ['None', 'Open', 'Paid', 'Overdue'];
-// status = color plus a symbol, never color alone
 const STATE = {
-  Paid: '<span class="state-ok">✓ Paid</span>',
+  Paid: '<span class="ok">✓ Paid</span>',
   Open: '<span>◐ Open</span>',
-  Overdue: '<span class="state-bad">× Overdue</span>',
-  active: '<span class="state-ok">✓ Active</span>',
-  frozen: '<span class="state-bad">× Frozen</span>',
+  Overdue: '<span class="bad">× Overdue</span>',
+  active: '<span class="ok">✓ Active</span>',
+  frozen: '<span class="bad">× Frozen</span>',
 };
+// HSP payment states (query_payment), shown as HSP names them
+const hspMark = (s) => (/finalized|safe|success|paid/.test(s) ? 'ok' : /fail|expired|reject|cancel/.test(s) ? 'bad' : '');
+const hspSym = (s) => ({ ok: '✓', bad: '×' })[hspMark(s)] ?? '◐';
 const WHY = {
   CreditLimitExceeded: (a) => `Over the credit limit: ${a[0]} would owe ${a[1]}, limit ${a[2]}`,
+  AgentCapExceeded: (a) => `Over the agent's cap: ${a[0]} would spend ${a[1]}, cap ${a[2]}`,
   MemberIsFrozen: (a) => `${a[0]} is frozen for an overdue payment`,
+  NotMember: (a) => `${a[0]} is not a member`,
+  KycNotApproved: (a) => `${a[0]} has no approved KYC SBT`,
+};
+// Blockscout for every chain HSP QA pays on that has one
+const CHAINS = { 133: 'HSK testnet', 177: 'HSK Chain', 11155111: 'Ethereum Sepolia', 84532: 'Base Sepolia', 421614: 'Arbitrum Sepolia', 97: 'BSC testnet' };
+const EXPLORERS = {
+  133: 'https://testnet-explorer.hskchain.net',
+  177: 'https://hsk.blockscout.com',
+  11155111: 'https://eth-sepolia.blockscout.com',
+  84532: 'https://base-sepolia.blockscout.com',
+  421614: 'https://arbitrum-sepolia.blockscout.com',
+  97: 'https://testnet.bscscan.com',
 };
 
-const params = new URLSearchParams(location.search);
-const cfg = await (await fetch(params.get('config') ?? './config.json')).json();
-const abi = await (await fetch('../agents/abi/TabulaLedger.json')).json();
-const kycAbi = await (await fetch('../agents/abi/MockKycSBT.json')).json();
-const client = createPublicClient({ transport: http(cfg.rpc) });
-const label = (a) => cfg.labels?.[a?.toLowerCase()] ?? short(a);
-const link = (kind, h, text) =>
-  cfg.explorer ? `<a class="mono" href="${cfg.explorer}/${kind}/${h}" target="_blank" rel="noopener">${text ?? short(h)}</a>` : `<span class="mono">${text ?? short(h)}</span>`;
-const read = (functionName, args = []) => client.readContract({ address: cfg.ledger, abi, functionName, args });
-
-// ------------------------------------------------------------------ events
-// The explorer returns every ledger log in pages, with no block-range limit. The HSK testnet
-// RPC rejects eth_getLogs ranges over 5,000 blocks, so the RPC path walks small chunks and is
-// the fallback (and the only path on a local chain).
-async function logsFromExplorer() {
-  const out = [];
-  let q = '';
-  for (let page = 0; page < 100; page++) {
-    const r = await fetch(`${cfg.explorerApi}/addresses/${cfg.ledger}/logs${q}`);
-    if (!r.ok) throw new Error(`explorer HTTP ${r.status}`);
-    const j = await r.json();
-    for (const it of j.items ?? [])
-      out.push({ topics: it.topics.filter(Boolean), data: it.data, transactionHash: it.transaction_hash, blockNumber: BigInt(it.block_number), logIndex: Number(it.index) });
-    if (!j.next_page_params) break;
-    q = '?' + new URLSearchParams(Object.entries(j.next_page_params).map(([k, v]) => [k, String(v)]));
-  }
-  return out;
+// config
+async function getJson(url) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+  return r.json();
 }
 
-async function logsFromRpc() {
-  const latest = await client.getBlockNumber();
-  const step = BigInt(cfg.logChunk ?? 2000);
-  const ranges = [];
-  for (let from = BigInt(cfg.fromBlock ?? 0); from <= latest; from += step) ranges.push([from, from + step - 1n > latest ? latest : from + step - 1n]);
-  const out = [];
-  for (let i = 0; i < ranges.length; i += 6) {
-    const got = await Promise.all(ranges.slice(i, i + 6).map(([fromBlock, toBlock]) => client.getLogs({ address: cfg.ledger, fromBlock, toBlock })));
-    for (const g of got) out.push(...g.map((l) => ({ ...l, logIndex: Number(l.logIndex) })));
-  }
-  return out;
-}
-
-async function ledgerEvents() {
-  let raw;
-  if (cfg.explorerApi) {
-    try {
-      raw = await logsFromExplorer();
-    } catch {
-      raw = await logsFromRpc();
-    }
-  } else raw = await logsFromRpc();
-  raw.sort((a, b) => (a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber < b.blockNumber ? -1 : 1));
-  const ev = { ChargeRecorded: [], LegCreated: [], CycleClosed: [], MemberJoined: [] };
-  for (const l of raw) {
-    try {
-      const d = decodeEventLog({ abi, data: l.data, topics: l.topics });
-      if (ev[d.eventName]) ev[d.eventName].push({ eventName: d.eventName, args: d.args, transactionHash: l.transactionHash });
-    } catch { /* not ours */ }
-  }
-  return ev;
-}
-
-async function explorerJson(path) {
-  if (!cfg.explorerApi) return null;
+async function loadViews() {
+  if (params.get('config')) return { views: [{ id: 'config', ...(await getJson(params.get('config'))) }], single: true };
   try {
-    const r = await fetch(`${cfg.explorerApi}${path}`);
-    return r.ok ? await r.json() : null;
+    const reg = await getJson('./networks.json');
+    return { views: reg.views, single: false };
   } catch {
-    return null;
+    return { views: [{ id: 'config', ...(await getJson('./config.json')) }], single: true };
   }
 }
 
-// ------------------------------------------------------------------- views
-let state;
+const abiP = getJson('../agents/abi/TabulaLedger.json');
+
+// one ledger
+class Ledger {
+  constructor(cfg, abi) {
+    this.cfg = cfg;
+    this.abi = abi;
+    this.client = createPublicClient({ transport: http(cfg.rpc) });
+    this.explorer = cfg.explorer ?? null;
+  }
+
+  read(functionName, args = []) {
+    return this.client.readContract({ address: this.cfg.ledger, abi: this.abi, functionName, args });
+  }
+
+  async explorerJson(path) {
+    if (!this.cfg.explorerApi) return null;
+    try {
+      const r = await fetch(`${this.cfg.explorerApi}${path}`);
+      return r.ok ? await r.json() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // The explorer returns every ledger log in pages, with no block-range limit. The HSK testnet
+  // RPC rejects eth_getLogs ranges over 5,000 blocks, so the RPC path walks small chunks; it is
+  // the fallback, and the only path on a local chain.
+  async logsFromExplorer() {
+    const out = [];
+    let q = '';
+    for (let page = 0; page < 100; page++) {
+      const r = await fetch(`${this.cfg.explorerApi}/addresses/${this.cfg.ledger}/logs${q}`);
+      if (!r.ok) throw new Error(`explorer HTTP ${r.status}`);
+      const j = await r.json();
+      for (const it of j.items ?? [])
+        out.push({ topics: it.topics.filter(Boolean), data: it.data, transactionHash: it.transaction_hash, blockNumber: BigInt(it.block_number), logIndex: Number(it.index) });
+      if (!j.next_page_params) break;
+      q = '?' + new URLSearchParams(Object.entries(j.next_page_params).map(([k, v]) => [k, String(v)]));
+    }
+    return out;
+  }
+
+  async logsFromRpc() {
+    const latest = await this.client.getBlockNumber();
+    const step = BigInt(this.cfg.logChunk ?? 2000);
+    const ranges = [];
+    for (let from = BigInt(this.cfg.fromBlock ?? 0); from <= latest; from += step) ranges.push([from, from + step - 1n > latest ? latest : from + step - 1n]);
+    const out = [];
+    for (let i = 0; i < ranges.length; i += 6) {
+      const got = await Promise.all(ranges.slice(i, i + 6).map(([fromBlock, toBlock]) => this.client.getLogs({ address: this.cfg.ledger, fromBlock, toBlock })));
+      for (const g of got) out.push(...g.map((l) => ({ ...l, logIndex: Number(l.logIndex) })));
+    }
+    return out;
+  }
+
+  async events() {
+    let raw;
+    if (this.cfg.explorerApi) {
+      try {
+        raw = await this.logsFromExplorer();
+      } catch {
+        raw = await this.logsFromRpc();
+      }
+    } else raw = await this.logsFromRpc();
+    raw.sort((a, b) => (a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber < b.blockNumber ? -1 : 1));
+    const ev = {};
+    for (const l of raw) {
+      try {
+        const d = decodeEventLog({ abi: this.abi, data: l.data, topics: l.topics });
+        (ev[d.eventName] ??= []).push({ args: d.args, tx: l.transactionHash, block: l.blockNumber });
+      } catch { /* not ours */ }
+    }
+    ev.count = raw.length;
+    return ev;
+  }
+
+  // results files of runs against this ledger (demo/results/*.json); off-chain HSP facts:
+  // order numbers, timings, terms refused before signing, purchases paid now
+  async evidence() {
+    const files = [...(this.cfg.evidence ?? []), ...(params.get('evidence')?.split(',').filter(Boolean) ?? [])];
+    const runs = (await Promise.all(files.map((f) => getJson(f).then((j) => ({ file: f, ...j })).catch(() => null)))).filter(
+      (r) => r && lc(r.ledger) === lc(this.cfg.ledger),
+    );
+    const ix = { runs, payByLeg: new Map(), rejectedByTx: new Map(), rejected: [], refusedTerms: [], paidNow: [], hsp: null };
+    for (const r of runs) {
+      if (r.hsp) ix.hsp = r.hsp;
+      let lastRejected = null;
+      for (const s of r.steps ?? []) {
+        if (s.kind === 'payment' && s.legId != null) ix.payByLeg.set(String(s.legId), { ...s, hsp: r.hsp ?? null });
+        if (s.kind === 'rejected') {
+          const e = { ...s, paidNow: null };
+          ix.rejected.push(e);
+          if (s.txHash) ix.rejectedByTx.set(lc(s.txHash), e);
+          lastRejected = e;
+        }
+        if (s.kind === 'paid-now') {
+          const p = { ...s, hsp: r.hsp ?? null };
+          ix.paidNow.push(p);
+          if (lastRejected && !lastRejected.paidNow && lastRejected.buyer === s.buyer && lastRejected.seller === s.seller && lastRejected.amount === s.amount) lastRejected.paidNow = p;
+        }
+        if (s.kind === 'refused-terms') ix.refusedTerms.push({ ...s, hsp: r.hsp ?? null });
+      }
+    }
+    return ix;
+  }
+}
+
+// app state
+let views, single, abi;
+let L, view; // current Ledger and its config
+let data = null; // everything read for the current view; render() only reads from here
+let cycleSel = null; // cycle the reader picked (bigint), null = follow the live one
+let stateSel = params.get('state'); // 'purchases' | 'settlement' | null = by cycle state
+let pollTimer = null;
+const refusedCache = new Map(); // tx hash -> decoded error, so polling does not replay it again
+
+const label = (a) => view.labels?.[lc(a)] ?? data?.boxes?.get(lc(a)) ?? short(a);
+const explorerFor = (chainId) => (Number(chainId) === Number(view.chainId) ? view.explorer : EXPLORERS[Number(chainId)]) ?? null;
+const txUrl = (chainId, h) => (explorerFor(chainId) ? `${explorerFor(chainId)}/tx/${h}` : null);
+const link = (kind, h, text, chainId = view.chainId) => {
+  const ex = explorerFor(chainId);
+  return ex
+    ? `<a class="mono" href="${ex}/${kind}/${h}" target="_blank" rel="noopener">${esc(text ?? short(h))}</a>`
+    : `<span class="mono" title="${esc(h)}">${esc(text ?? short(h))}</span>`;
+};
+const standIn = (hsp) => !!hsp && (/^(127\.|localhost|0\.0\.0\.0|\[::1\])/.test(String(hsp.server ?? '')) || hsp.network === 'local-anvil');
+const isOffline = (rail) => rail === 'mock' || rail === 'offline';
 
 function show(which) {
   $('loading').hidden = which !== 'loading';
@@ -104,173 +204,528 @@ function show(which) {
   $('content').hidden = which !== 'content';
 }
 
-async function load() {
-  if (!state) show('loading');
-  const ev = await ledgerEvents();
-  const charges = ev.ChargeRecorded, legsEv = ev.LegCreated, closed = ev.CycleClosed, joined = ev.MemberJoined;
-  const cycles = [...new Set(charges.map((e) => e.args.cycle.toString()))].map(BigInt).sort((a, b) => (a < b ? 1 : -1));
-  state = { charges, legsEv, closed, joined, cycles };
-  const sel = $('cycle');
-  const keep = sel.value;
-  sel.innerHTML = cycles
-    .map((c) => {
-      const n = charges.filter((e) => e.args.cycle === c).length;
-      const open = !closed.some((e) => e.args.cycle === c);
-      return `<option value="${c}">Cycle ${c}, ${n} purchase${n === 1 ? '' : 's'}${open ? ', open' : ''}</option>`;
-    })
-    .join('');
-  // default: the closed cycle with the most purchases
-  const best = cycles
-    .filter((c) => closed.some((e) => e.args.cycle === c))
-    .sort((a, b) => charges.filter((e) => e.args.cycle === b).length - charges.filter((e) => e.args.cycle === a).length)[0];
-  sel.value = keep && cycles.some((c) => c.toString() === keep) ? keep : (best ?? cycles[0] ?? '').toString();
-  await render();
+async function boot() {
+  show('loading');
+  abi = await abiP;
+  ({ views, single } = await loadViews());
+  // every ledger's purchase count, to pick the first one with purchases and to list only those
+  const counts = new Map(
+    await Promise.all(views.map(async (v) => [v.id, single ? 1 : ((await new Ledger(v, abi).events().catch(() => null))?.ChargeRecorded?.length ?? 0)])),
+  );
+  const chosen = views.find((v) => v.id === params.get('view')) ?? views.find((v) => counts.get(v.id) > 0) ?? views[0];
+  const listed = views.filter((v) => v === chosen || counts.get(v.id) > 0);
+  const vs = $('view');
+  vs.innerHTML = listed.map((v) => `<option value="${esc(v.id)}">${esc(v.title ?? v.chainName)}</option>`).join('');
+  vs.hidden = listed.length < 2;
+  await openView(chosen, params.get('cycle'));
+}
+
+async function openView(v, cycle = null) {
+  view = v;
+  L = new Ledger(v, abi);
+  $('view').value = v.id;
+  cycleSel = cycle != null ? BigInt(cycle) : null;
+  data = null;
+  show('loading');
+  await refresh(true);
   show('content');
 }
 
-async function render() {
-  const cyc = BigInt($('cycle').value || 0);
-  const { charges, legsEv, closed, joined } = state;
-  const cc = charges.filter((e) => e.args.cycle === cyc);
-  const legs = legsEv.filter((e) => e.args.cycle === cyc);
-  const cl = closed.find((e) => e.args.cycle === cyc);
-  const gross = cc.reduce((s, e) => s + e.args.amount, 0n);
-  const moved = legs.reduce((s, e) => s + e.args.amount, 0n);
+const isClosed = (c) => data.closedEv.some((e) => e.args.cycle === c);
+const count = (c) => data.charges.filter((e) => e.args.cycle === c).length;
 
-  // ---- the one big number: money the agents did not have to park in their wallets
-  $('heroBig').innerHTML = `${usdShort(gross)}<span class="to">→</span>$0`;
-  const nAgents = new Set(cc.flatMap((e) => [e.args.buyerAgent, e.args.sellerAgent])).size;
-  $('heroLead').textContent = `What ${nAgents} agents must keep in their wallets for ${cc.length} purchases: ${usdShort(gross)} if they pay per call, $0 on Tabula.`;
-  $('facts').innerHTML = [
-    cl ? `<span><b>${cc.length}</b> purchases settled with <b>${legs.length}</b> payment${legs.length === 1 ? '' : 's'}</span>` : `<span><b>${cc.length}</b> purchases so far</span>`,
-    cl ? `<span><b>${usdShort(gross)}</b> traded, <b>${usdShort(moved)}</b> moved</span>` : `<span><b>${usdShort(gross)}</b> traded</span>`,
-    `<span>Cycle ${cyc} ${cl ? 'closed' : 'open'}, read live from ${esc(cfg.chainName)}</span>`,
-  ].join('');
+// Read the ledger again; returns false when nothing changed since the last read.
+async function refresh(full = false) {
+  const ev = await L.events();
+  if (!full && data && ev.count === data.ev.count) return false;
+  const evi = data?.evi ?? (await L.evidence());
+  const prev = data?.cycle ?? null;
+  const charges = ev.ChargeRecorded ?? [];
+  const closedEv = ev.CycleClosed ?? [];
+  const cycles = [...new Set(charges.map((e) => e.args.cycle))].sort((a, b) => (a < b ? 1 : -1));
+  const current = await L.read('currentCycle').catch(() => null);
+  // deposit addresses read better as the leg they belong to
+  const boxes = new Map((ev.LegCreated ?? []).map((e) => [lc(e.args.settlementAddress), `leg #${e.args.legId} deposit address`]));
+  data = { ev, evi, charges, closedEv, cycles, current, boxes };
 
-  // ---- payments (settlement legs) with live status and the transfer into each deposit address
-  const legRows = await Promise.all(
-    legs.map(async (e) => {
-      const id = e.args.legId;
-      const leg = await read('getLeg', [id]);
-      const box = e.args.settlementAddress;
-      const tt = await explorerJson(`/addresses/${box}/token-transfers`);
-      const payIn = tt?.items?.find((t) => t.to?.hash?.toLowerCase() === box.toLowerCase());
-      return `<tr><td>${esc(label(leg.debtor))} → ${esc(label(leg.creditor))}</td><td class="r">${usd(leg.amount)}</td>
-        <td>${STATE[LEG[leg.status]] ?? LEG[leg.status]}</td><td>${link('address', box)}</td><td>${payIn ? link('tx', payIn.transaction_hash) : '<span class="meta">not yet</span>'}</td></tr>`;
-    }),
-  );
-  $('legs').innerHTML = `<tr><th>Debtor → creditor</th><th class="r">Amount</th><th>Status</th><th>Deposit address</th><th>Payment</th></tr>` +
-    (legRows.join('') || `<tr><td colspan="5" class="meta">${cl ? 'Balanced cycle: nothing to pay' : 'Cycle still open'}</td></tr>`);
-
-  // ---- credit lines
-  const mrows = await Promise.all(
-    joined.map(async (e) => {
-      const m = e.args.member;
-      const [mm, lim, exp, kyc] = await Promise.all([
-        read('members', [m]),
-        read('creditLimit', [m]),
-        read('exposureOf', [m]),
-        client.readContract({ address: cfg.kycSbt, abi: kycAbi, functionName: 'getKycInfo', args: [m] }).catch(() => null),
-      ]);
-      const lvl = kyc ? KYC[Number(kyc[1])] : '?';
-      return `<tr><td>${esc(label(m))}</td><td>${lvl}</td><td class="r">${usd(lim)}</td><td class="r">${usd(exp)}</td>
-        <td class="r">${mm[3]} / ${mm[4]} / ${mm[5]}</td><td>${mm[1] ? STATE.frozen : STATE.active}</td></tr>`;
-    }),
-  );
-  $('members').innerHTML = `<tr><th>Company</th><th>KYC SBT</th><th class="r">Limit</th><th class="r">Owes now</th><th class="r">History</th><th>State</th></tr>` + mrows.join('');
-
-  // ---- rejected purchases: failed calls to the ledger, decoded with the ledger ABI
-  const txs = await explorerJson(`/addresses/${cfg.ledger}/transactions?filter=to`);
-  const failed = (txs?.items ?? []).filter((t) => t.status === 'error');
-  const rrows = failed.slice(0, 8).map((t) => {
-    let why = t.result ?? 'reverted';
-    let code = '';
-    const raw = typeof t.revert_reason === 'string' ? t.revert_reason : t.revert_reason?.raw;
-    if (raw && raw.startsWith('0x')) {
-      try {
-        const d = decodeErrorResult({ abi, data: raw });
-        const args = (d.args ?? []).map((a) => (typeof a === 'bigint' && a > 100000n ? usd(a) : typeof a === 'string' && a.startsWith('0x') ? label(a) : String(a)));
-        code = d.errorName;
-        why = WHY[d.errorName] ? WHY[d.errorName](args) : `${d.errorName}(${args.join(', ')})`;
-      } catch { /* keep explorer text */ }
-    }
-    return `<tr><td class="wrap">${esc(why)}<div class="meta mono">${esc(code)}</div></td><td>${link('tx', t.hash)}</td></tr>`;
-  });
-  $('rejected').innerHTML = `<tr><th>Why the contract refused</th><th>Transaction</th></tr>` +
-    (rrows.join('') || `<tr><td colspan="2" class="meta">${cfg.explorerApi ? 'None' : 'Needs the explorer (not on a local chain)'}</td></tr>`);
-
-  // ---- purchases, folded: the detail behind the big number
-  $('chargesSummary').textContent = `${cc.length} purchase${cc.length === 1 ? '' : 's'} in this cycle`;
-  $('charges').innerHTML = `<tr><th>Buyer</th><th>Seller</th><th class="r">Amount</th><th>Transaction</th></tr>` +
-    cc.map((e) => `<tr><td>${esc(label(e.args.buyer))}</td><td>${esc(label(e.args.seller))}</td><td class="r">${usd(e.args.amount)}</td><td>${link('tx', e.transactionHash)}</td></tr>`).join('');
-
-  drawGraph(cc, legs);
-  $('foot').innerHTML = [
-    `Ledger ${link('address', cfg.ledger)} on ${esc(cfg.chainName)}`,
-    `KYC SBT ${link('address', cfg.kycSbt)}${cfg.kycSbtIsMock ? ' (testnet stand-in, same interface)' : ''}`,
-    `Settlement token ${link('address', cfg.token)}`,
-  ].join('<br>');
+  // Follow mode: the cycle that is trading now; when it closes, stay on it (the settlement
+  // state replaces the purchases state); otherwise the closed cycle with the most purchases.
+  if (cycleSel != null && cycles.includes(cycleSel)) data.cycle = cycleSel;
+  else {
+    const live = cycles.length && !isClosed(cycles[0]) ? cycles[0] : null; // trading, or ended and waiting to be closed
+    const best = cycles.filter(isClosed).sort((a, b) => count(b) - count(a))[0];
+    data.cycle = live ?? (prev != null && cycles.includes(prev) ? prev : null) ?? best ?? cycles[0] ?? current ?? 0n;
+  }
+  const [cyc, common] = await Promise.all([loadCycle(data.cycle), loadCommon()]);
+  Object.assign(data, common, { cyc });
+  render();
+  schedule();
+  return true;
 }
 
-// Two panels with the same layout: left, purchases on credit summed per direction (gray,
-// dashed); right, the payments left after netting (accent). Amount labels sit outside the
-// line they belong to, with a halo, so they never sit on a line.
-function drawGraph(cc, legs) {
+// Things that do not depend on the cycle: companies, agents, refusals.
+async function loadCommon() {
+  const { ev, evi } = data;
+  const members = await Promise.all(
+    (ev.MemberJoined ?? []).map(async (e) => {
+      const m = e.args.member;
+      const [mm, limit, owes, kyc] = await Promise.all([
+        L.read('members', [m]),
+        L.read('creditLimit', [m]),
+        L.read('exposureOf', [m]),
+        L.read('kycLevel', [m]).catch(() => null),
+      ]);
+      return { m, frozen: mm[1], onTime: mm[3], late: mm[4], flags: mm[5], limit, owes, kyc: kyc ? (KYC[Number(kyc[1])] ?? String(kyc[1])) : '' };
+    }),
+  );
+
+  // on-chain refusals: failed calls to the ledger, decoded with the ledger ABI; on a local
+  // chain (no explorer) the results file lists them
+  const decodeRaw = (raw) => {
+    try {
+      const d = decodeErrorResult({ abi: L.abi, data: raw });
+      return { name: d.errorName, args: d.args ?? [] };
+    } catch {
+      return null;
+    }
+  };
+  const parsed = (text) => {
+    const m = String(text ?? '').match(/^(\w+)\((.*)\)$/);
+    return m ? { name: m[1], args: m[2] ? m[2].split(',').map((x) => x.trim()).map((x) => (/^\d+$/.test(x) ? BigInt(x) : x)) : [] } : null;
+  };
+  // The explorer does not always keep the revert data (raw is null on the v2 ledger). Then we
+  // replay the same call on the state of the block before it, which gives the same error.
+  const replay = async (t) => {
+    if (!t.raw_input || t.block_number == null) return null;
+    try {
+      await L.client.call({ account: t.from?.hash, to: view.ledger, data: t.raw_input, blockNumber: BigInt(t.block_number) - 1n });
+      return null;
+    } catch (e) {
+      for (let x = e; x; x = x.cause) if (typeof x.data === 'string' && x.data.startsWith('0x') && x.data.length >= 10) return decodeRaw(x.data);
+      return null;
+    }
+  };
+  let refused = [];
+  if (view.explorerApi) {
+    const txs = await L.explorerJson(`/addresses/${view.ledger}/transactions?filter=to`);
+    refused = await Promise.all(
+      (txs?.items ?? [])
+        .filter((t) => t.status === 'error')
+        .map(async (t) => {
+          const raw = typeof t.revert_reason === 'string' ? t.revert_reason : t.revert_reason?.raw;
+          const ev = evi.rejectedByTx.get(lc(t.hash));
+          const d = (raw?.startsWith('0x') && decodeRaw(raw)) || parsed(ev?.error) || refusedCache.get(t.hash) || (await replay(t));
+          if (d) refusedCache.set(t.hash, d);
+          return { tx: t.hash, name: d?.name ?? '', args: d?.args ?? [], fallback: t.result ?? 'reverted', ev };
+        }),
+    );
+  } else {
+    refused = evi.rejected.map((r) => {
+      const d = parsed(r.error);
+      return { tx: r.txHash, name: d?.name ?? '', args: d?.args ?? [], fallback: r.error ?? 'reverted', ev: r };
+    });
+  }
+  return { members, refused };
+}
+
+// One cycle: its purchases, its settlement legs and the HSP side of each leg.
+async function loadCycle(c) {
+  const { ev, evi } = data;
+  const cc = data.charges.filter((e) => e.args.cycle === c);
+  const legsEv = (ev.LegCreated ?? []).filter((e) => e.args.cycle === c);
+  const closed = data.closedEv.find((e) => e.args.cycle === c) ?? null;
+  const [info, end] = await Promise.all([L.read('getCycle', [c]).catch(() => null), L.read('cycleEnd', [c]).catch(() => null)]);
+  const confirmed = new Map((ev.PaymentConfirmed ?? []).map((e) => [String(e.args.legId), e]));
+  const settled = new Map((ev.LegSettled ?? []).map((e) => [String(e.args.legId), e]));
+  const legs = await Promise.all(
+    legsEv.map(async (e) => {
+      const id = String(e.args.legId);
+      const onchain = await L.read('getLeg', [e.args.legId]).catch(() => null);
+      const pay = evi.payByLeg.get(id) ?? null;
+      const conf = confirmed.get(id) ?? null;
+      let payTx = null, payChain = view.chainId;
+      if (conf) {
+        payTx = conf.args.paymentTx;
+        payChain = Number(conf.args.chainId);
+      } else if (pay?.txHash) {
+        payTx = pay.txHash;
+        payChain = pay.hsp?.paymentChainId ?? view.chainId;
+      } else if (view.explorerApi) {
+        const box = e.args.settlementAddress;
+        const tt = await L.explorerJson(`/addresses/${box}/token-transfers`);
+        payTx = tt?.items?.find((t) => lc(t.to?.hash) === lc(box))?.transaction_hash ?? null;
+      }
+      let order = pay?.hspRequestId ?? null;
+      if (!order && conf) {
+        // confirmPaid stores the HSP request id in a bytes32 when it fits
+        try {
+          const s = hexToString(conf.args.ref).replace(/\0+$/, '');
+          order = /^[\x20-\x7e]+$/.test(s) ? s : short(conf.args.ref);
+        } catch {
+          order = short(conf.args.ref);
+        }
+      }
+      return {
+        e, id, onchain, pay, conf, order, payTx, payChain,
+        rail: pay?.rail ?? (conf ? 'receipt' : null),
+        status: onchain ? LEG[onchain.status] : 'Open',
+        settledEv: settled.get(id) ?? null,
+      };
+    }),
+  );
+  return {
+    c, cc, legs, closed, info, end,
+    gross: cc.reduce((s, e) => s + e.args.amount, 0n),
+    moved: legsEv.reduce((s, e) => s + e.args.amount, 0n),
+    // chain time, not the clock on the wall: a local chain jumps ahead in the demo
+    now: (await L.client.getBlock().catch(() => null))?.timestamp ?? BigInt(Math.floor(Date.now() / 1000)),
+  };
+}
+
+// Poll so a recording or an open tab shows each purchase and the cycle close as they land:
+// fast on a local chain, every 3 s with ?live=1, every 6 s while a cycle trades or a leg is
+// unpaid, every 30 s otherwise. The page re-renders only when the ledger has new logs, and
+// a re-render swaps content without any transition.
+function schedule() {
+  clearTimeout(pollTimer);
+  const local = !view.explorerApi;
+  const openLeg = (data.ev.LegCreated ?? []).some((e) => !(data.ev.LegSettled ?? []).some((s) => s.args.legId === e.args.legId));
+  const trading = data.current != null && !isClosed(data.current) && count(data.current) > 0;
+  const ms = local ? 2000 : params.get('live') === '1' ? 3000 : openLeg || trading ? 6000 : 30000;
+  pollTimer = setTimeout(async () => {
+    if (document.hidden) return; // the visibilitychange handler restarts it
+    try {
+      if (!(await refresh())) schedule();
+    } catch {
+      schedule();
+    }
+  }, ms);
+}
+
+// render (no network)
+function render() {
+  const { evi, cyc } = data;
+  const { c, cc, legs, closed, info, end, gross, moved, now } = cyc;
+  const hspRun = evi.hsp;
+  const viaHsp = legs.length > 0 && legs.every((l) => l.rail === 'hsp');
+  const viaOffline = legs.length > 0 && legs.every((l) => isOffline(l.rail));
+  const viaReceipt = legs.length > 0 && legs.every((l) => l.conf);
+  const elsewhere = legs.find((l) => l.payTx && Number(l.payChain) !== Number(view.chainId));
+  const paidOn = elsewhere ? `, paid on ${CHAINS[Number(elsewhere.payChain)] ?? 'chain ' + elsewhere.payChain}` : '';
+  const railWord = viaHsp
+    ? (standIn(hspRun) ? 'through the HSP stand-in' : 'through HSP') + paidOn
+    : viaReceipt
+      ? `creditor receipts${paidOn}`
+      : viaOffline
+        ? 'offline rail, not HSP'
+        : 'into deposit addresses';
+
+  // cycle picker
+  const sel = $('cycle');
+  sel.innerHTML = data.cycles
+    .map((k) => `<option value="${k}">Cycle ${k}, ${plural(count(k), 'purchase')}${isClosed(k) ? '' : k === data.current ? ', open' : ', not closed'}</option>`)
+    .join('');
+  sel.hidden = data.cycles.length < 2;
+  if (data.cycles.includes(c)) sel.value = String(c);
+
+  // three numbers
+  $('nPurchases').textContent = String(cc.length);
+  $('sPurchases').textContent = `${usd(gross)} on credit`;
+  // money counts as moved once the ledger has it as paid, not when the leg is created
+  const paidLegs = legs.filter((l) => l.status === 'Paid');
+  const paid = legs.reduce((sum, l) => sum + (l.status === 'Paid' ? l.e.args.amount : l.onchain ? (l.onchain.paid < l.e.args.amount ? l.onchain.paid : l.e.args.amount) : 0n), 0n);
+  const allPaid = legs.length > 0 && paidLegs.length === legs.length;
+  $('nMoved').textContent = usd(paid);
+  $('sMoved').textContent = !closed
+    ? 'nothing moves before the cycle closes'
+    : !legs.length
+      ? 'balanced cycle, nothing to pay'
+      : allPaid
+        ? `to settle ${usd(gross)} of purchases`
+        : `of ${usd(moved)} owed after netting ${usd(gross)}`;
+  $('nPayments').textContent = String(closed ? legs.length : 0);
+  $('sPayments').textContent = !closed ? 'none until the cycle closes' : !legs.length ? 'nothing to pay' : allPaid ? railWord : `${paidLegs.length} of ${legs.length} paid so far`;
+  const when = closed && info?.closedAt
+    ? `closed ${day(info.closedAt)} ${clock(info.closedAt)}`
+    : end && BigInt(end) > now
+      ? `open, closes at ${clock(end)}`
+      : cc.length
+        ? 'ended, waiting to be closed'
+        : 'open';
+  $('cycleLine').textContent = `Cycle ${c}, ${when}. Read live from ${view.chainName}.`;
+
+  // netting picture, one state at a time
+  const state = closed ? (stateSel === 'purchases' ? 'purchases' : 'settlement') : 'purchases';
+  $('btnPurchases').setAttribute('aria-pressed', String(state === 'purchases'));
+  $('btnSettlement').setAttribute('aria-pressed', String(state === 'settlement'));
+  $('btnSettlement').disabled = !closed;
+  $('btnPurchases').textContent = `Purchases ${cc.length}`;
+  $('btnSettlement').textContent = closed ? `Settlement ${legs.length}` : 'Settlement';
+  noteBase =
+    state === 'purchases'
+      ? cc.length
+        ? `${plural(cc.length, 'purchase')} on credit, one line each. ${closed ? 'This is before netting.' : 'Nothing is paid until the cycle closes.'}`
+        : 'No purchases in this cycle yet.'
+      : legs.length
+        ? `After netting, ${plural(legs.length, 'payment')} settle all ${plural(cc.length, 'purchase')}.${legs.some((l) => l.payTx && txUrl(l.payChain, l.payTx)) ? ' Each card opens its payment.' : ''}`
+        : 'After netting the cycle is balanced. Nothing to pay.';
+  graphInput = { cc, legs, state };
+  drawGraph();
+
+  // settlement legs
+  $('legsBox').hidden = !closed || legs.length === 0;
+  $('legs').innerHTML =
+    `<tr><th>Leg</th><th>Debtor → creditor</th><th class="r">Amount</th><th>HSP order</th><th>HSP status</th><th>Ledger</th><th>Payment</th></tr>` +
+    legs.map(legRow).join('');
+  $('legsNote').textContent = legsNote(legs, hspRun);
+
+  renderRefused();
+  renderMembers();
+
+  // purchases, folded
+  $('chargesSummary').textContent = `${plural(cc.length, 'purchase')} in cycle ${c}`;
+  $('chargesBox').hidden = cc.length === 0;
+  $('charges').innerHTML =
+    `<tr><th>Buyer agent</th><th>Seller agent</th><th class="r">Amount</th><th>Transaction</th></tr>` +
+    cc.map((e) => `<tr><td>${esc(label(e.args.buyerAgent))}</td><td>${esc(label(e.args.sellerAgent))}</td><td class="r">${usd(e.args.amount)}</td><td>${link('tx', e.tx)}</td></tr>`).join('');
+
+  $('foot').innerHTML = [
+    `Ledger ${link('address', view.ledger)} on ${esc(view.chainName)}${view.deployedAt ? `, deployed ${day(view.deployedAt)}` : ''}.`,
+    `KYC SBT ${link('address', view.kycSbt)}${view.kycSbtIsMock ? ', a stand-in with the official read interface.' : '.'}`,
+    `Settlement token ${link('address', view.token)}${view.tokenIsMock === false ? ', the USDC HSP QA lists for this chain.' : view.tokenIsMock ? ', a stand-in.' : '.'}`,
+    view.scaleNote ? esc(view.scaleNote) : null,
+    evi.runs.length ? `${evi.hsp ? 'HSP order numbers and timings' : 'Payment details'} come from the run's results file ${evi.runs.map((r) => `<a href="${esc(r.file)}">${esc(r.file.split('/').pop())}</a>`).join(', ')}.` : null,
+  ]
+    .filter(Boolean)
+    .join('<br>');
+
+  history.replaceState(null, '', urlFor(c));
+  window.__tabula = { ready: true, view: view.id, cycle: String(c), state, overlaps };
+}
+
+function legRow(l) {
+  const p = l.pay;
+  const order = l.order
+    ? `<span class="mono"${p?.hspFlowId ? ` title="HSP flow ${esc(p.hspFlowId)}"` : ''}>${esc(l.order)}</span>`
+    : isOffline(l.rail)
+      ? '<span class="meta">offline rail</span>'
+      : '<span class="meta">not in a results file</span>';
+  const hs =
+    p?.status && l.rail === 'hsp'
+      ? `<span class="${hspMark(p.status)}"${p.timeline ? ` title="${esc(Object.entries(p.timeline).map(([k, v]) => `${k} at ${v} s`).join(', '))}"` : ''}>${hspSym(p.status)} ${esc(p.status)}${p.seconds != null ? `, ${p.seconds} s` : ''}</span>`
+      : l.conf
+        ? '<span class="ok">✓ receipt recorded</span>'
+        : '<span class="meta">no HSP order</span>';
+  const tail =
+    l.status === 'Open' && l.onchain?.due
+      ? `<span class="meta">, due ${clock(l.onchain.due)}</span>`
+      : l.settledEv
+        ? `<span class="meta">, ${l.settledEv.args.onTime ? 'on time' : 'late'}</span>`
+        : '';
+  return `<tr><td>${link('address', l.e.args.settlementAddress, '#' + l.id)}</td>
+    <td>${esc(label(l.e.args.debtor))} → ${esc(label(l.e.args.creditor))}</td><td class="r">${usd(l.e.args.amount)}</td>
+    <td>${order}</td><td>${hs}</td><td>${STATE[l.status] ?? esc(l.status)}${tail}${l.conf ? `<div>${link('tx', l.conf.tx)}</div>` : ''}</td>
+    <td>${l.payTx ? link('tx', l.payTx, null, l.payChain) : '<span class="meta">not paid yet</span>'}${
+      l.payTx && Number(l.payChain) !== Number(view.chainId) ? `<div class="meta">${esc(CHAINS[Number(l.payChain)] ?? 'chain ' + l.payChain)}</div>` : ''
+    }</td></tr>`;
+}
+
+function legsNote(legs, hsp) {
+  if (!legs.length) return '';
+  // with receipts the money goes to the creditor on another chain, not to the deposit address
+  const parts = legs.some((l) => !l.conf) ? ["Each leg number opens the leg's own deposit address."] : [];
+  if (hsp && legs.some((l) => l.rail === 'hsp'))
+    parts.push(
+      standIn(hsp)
+        ? 'These HSP orders come from a local stand-in (agents/test/fake-hsp.ts) that answers the same eight tools. They are not HashKey payments.'
+        : `The creditor's agent opened each order with merchant name ${hsp.merchantName ?? 'Tabula'}; the debtor's agent paid only after checking it against the leg. ${plural(hsp.toolsCalled?.length ?? 0, 'HSP tool')} called in this run.`,
+    );
+  else if (legs.some((l) => isOffline(l.rail))) parts.push('This run used the offline rail: the payer signed the same EIP-3009 transfer HSP asks for, without an HSP order.');
+  if (legs.some((l) => l.conf))
+    parts.push("A paid leg here is a receipt: the creditor's agent recorded the HSP request id and the payment transaction on the ledger, which only the creditor can do, once per transaction.");
+  return parts.join(' ');
+}
+
+function renderRefused() {
+  const { refused, evi } = data;
+  const fmt = (a) => (typeof a === 'bigint' ? usd(a) : typeof a === 'string' && a.startsWith('0x') ? label(a) : String(a));
+  const rows = refused.map((r) => {
+    const args = r.args.map(fmt);
+    const why = r.name ? (WHY[r.name] ? WHY[r.name](args) : `${r.name}(${args.join(', ')})`) : r.fallback;
+    const pn = r.ev?.paidNow;
+    const then = pn
+      ? `<span class="${hspMark(pn.status)}">${hspSym(pn.status)} Paid now ${standIn(pn.hsp) ? 'via the HSP stand-in' : 'through HSP'}</span>` +
+        `<div class="meta">${[pn.seconds != null ? `${pn.seconds} s` : '', pn.delivered ? 'delivered' : ''].filter(Boolean).join(', ')}</div>` +
+        `<div class="mono">${esc(pn.hspRequestId ?? '')}</div>${
+          pn.txHash
+            ? `<div>${link('tx', pn.txHash, null, pn.hsp?.paymentChainId ?? view.chainId)}${
+                Number(pn.hsp?.paymentChainId ?? view.chainId) !== Number(view.chainId) ? ` <span class="meta">${esc(CHAINS[Number(pn.hsp.paymentChainId)] ?? '')}</span>` : ''
+              }</div>`
+            : ''
+        }`
+      : '<span class="meta">Not sold</span>';
+    return `<tr><td class="wrap">${esc(why)}<div class="meta mono">${esc(r.name)}</div>${r.tx ? `<div>${link('tx', r.tx)}</div>` : ''}</td><td class="wrap narrow">${then}</td></tr>`;
+  });
+  $('rejectedBox').hidden = rows.length === 0;
+  $('rejected').innerHTML = `<tr><th>Why the ledger refused credit</th><th>Then</th></tr>` + rows.join('');
+  $('rejectedNote').textContent = refused.some((r) => r.ev?.paidNow)
+    ? "The refusal stays on chain. The seller's agent then offers an HSP order, and the buyer's company pays it at once."
+    : 'The refusal stays on chain with its reason.';
+
+  // HSP orders that did not match their leg: refused before any signature, so nothing on chain
+  const terms = evi.refusedTerms.map((t) => {
+    const why = String(t.reason ?? '')
+      .replace(/^terms do not match ledger leg \d+:\s*/, '')
+      .replace(/0x[0-9a-fA-F]{40}/g, (a) => view.labels?.[lc(a)] ?? short(a));
+    return `<tr><td>#${esc(t.legId)}</td><td class="wrap">${esc(t.tamper ?? '')}<div class="meta">${esc(why)}</div></td>
+      <td><span class="mono">${esc(t.requestId ?? '')}</span><div class="bad">× Not signed</div></td></tr>`;
+  });
+  $('termsBox').hidden = terms.length === 0;
+  $('terms').innerHTML = `<tr><th>Leg</th><th>What the order got wrong</th><th>HSP order</th></tr>` + terms.join('');
+  $('refusedRow').classList.toggle('grid2', rows.length > 0 && terms.length > 0);
+  $('refusedRow').hidden = rows.length === 0 && terms.length === 0;
+  $('termsNote').textContent = evi.refusedTerms.some((t) => standIn(t.hsp))
+    ? 'Orders tampered with on purpose, served by the local HSP stand-in. No signature, no transaction, the leg stays unpaid until a correct order arrives.'
+    : 'Orders tampered with on purpose. No signature, no transaction, the leg stays unpaid until a correct order arrives.';
+}
+
+function renderMembers() {
+  const { ev, members, cyc } = data;
+  $('members').innerHTML =
+    `<tr><th>Company</th><th>KYC SBT</th><th class="r">Limit</th><th class="r">Owes now</th><th class="r">History</th><th>State</th></tr>` +
+    members
+      .map(
+        (r) => `<tr><td>${esc(label(r.m))}</td><td>${esc(r.kyc)}</td><td class="r">${usd(r.limit)}</td><td class="r">${usd(r.owes)}</td>
+        <td class="r">${r.onTime} / ${r.late} / ${r.flags}</td><td>${r.frozen ? STATE.frozen : STATE.active}</td></tr>`,
+      )
+      .join('');
+
+  // agents: the company they buy for, what they bought this cycle, the cap their company set
+  const revoked = new Set((ev.AgentRevoked ?? []).map((e) => lc(e.args.agent)));
+  const caps = new Map((ev.AgentCapSet ?? []).map((e) => [lc(e.args.agent), e.args.cap]));
+  const agents = (ev.AgentAuthorized ?? []).filter((e) => !revoked.has(lc(e.args.agent)));
+  const bought = new Map();
+  for (const e of cyc.cc) bought.set(lc(e.args.buyerAgent), (bought.get(lc(e.args.buyerAgent)) ?? 0n) + e.args.amount);
+  const hasCaps = caps.size > 0;
+  $('agents').innerHTML =
+    `<tr><th>Agent</th><th>Company</th><th class="r">Bought this cycle</th>${hasCaps ? '<th class="r">Cap per cycle</th>' : ''}</tr>` +
+    agents
+      .map((e) => {
+        const a = lc(e.args.agent);
+        const cap = caps.get(a);
+        return `<tr><td>${esc(label(e.args.agent))}</td><td>${esc(label(e.args.member))}</td><td class="r">${usd(bought.get(a) ?? 0n)}</td>${
+          hasCaps ? `<td class="r">${cap != null ? usd(cap) : 'none set'}</td>` : ''
+        }</tr>`;
+      })
+      .join('');
+  $('agentsNote').textContent = hasCaps
+    ? 'Each company sets how much each of its agents may buy per cycle, so a stolen agent key can run up at most that cap.'
+    : 'This ledger predates per-agent caps. Only the company limit applies.';
+}
+
+// graph
+let graphInput = null;
+let noteBase = '';
+const cvs = document.createElement('canvas').getContext('2d');
+const fontOf = (mono) => getComputedStyle(document.documentElement).getPropertyValue(mono ? '--mono' : '--sans').trim() || 'sans-serif';
+function measure(text, { size = 13, weight = 400, mono = false } = {}) {
+  cvs.font = `${weight} ${size}px ${fontOf(mono)}`;
+  return cvs.measureText(text).width;
+}
+
+function drawGraph() {
+  if (!graphInput) return;
+  const { cc, legs, state } = graphInput;
+  const box = $('graphBox');
+  const cs = getComputedStyle(box);
+  const width = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const ids = [...new Set([...cc.flatMap((e) => [e.args.buyer, e.args.seller]), ...legs.flatMap((l) => [l.e.args.debtor, l.e.args.creditor])].map(lc))];
+  const nodeIds = (ids.length ? ids : (data.ev.MemberJoined ?? []).map((e) => lc(e.args.member))).sort((a, b) => label(a).localeCompare(label(b)));
+  const nodes = nodeIds.map((id) => ({ id, text: label(id) }));
+  let flows;
+  if (state === 'purchases') {
+    const dir = new Map();
+    for (const e of cc) {
+      const k = `${lc(e.args.buyer)}>${lc(e.args.seller)}`;
+      const d = dir.get(k) ?? { from: lc(e.args.buyer), to: lc(e.args.seller), count: 0, amount: 0n };
+      d.count++;
+      d.amount += e.args.amount;
+      dir.set(k, d);
+    }
+    flows = [...dir.values()].map((d) => ({ ...d, text: usd(d.amount) }));
+  } else {
+    flows = legs.map((l) => {
+      const p = l.pay;
+      const status =
+        l.rail === 'hsp' && p?.status
+          ? { text: `${hspSym(p.status)} ${p.status}${p.seconds != null ? `, ${p.seconds} s` : ''}`, cls: hspMark(p.status) }
+          : l.status === 'Paid'
+            ? { text: '✓ Paid', cls: 'ok' }
+            : l.status === 'Overdue'
+              ? { text: '× Overdue', cls: 'bad' }
+              : { text: '◐ Open', cls: '' };
+      const order = l.order ? { text: l.order, mono: true, cls: 'g-muted' } : isOffline(l.rail) ? { text: 'offline rail', cls: 'g-muted' } : null;
+      const amount = { text: usd(l.e.args.amount), size: 15, weight: 600, cls: 'g-accent' };
+      const url = l.payTx ? txUrl(l.payChain, l.payTx) : null;
+      return {
+        from: lc(l.e.args.debtor),
+        to: lc(l.e.args.creditor),
+        lines: [amount, order, status].filter(Boolean),
+        compact: [amount, status],
+        href: url,
+        title: `${label(l.e.args.debtor)} pays ${label(l.e.args.creditor)} ${usd(l.e.args.amount)}${l.order ? `, HSP order ${l.order}` : ''}`,
+      };
+    });
+  }
+  const out = drawNetting({ nodes, mode: state, flows, width, measure });
   const svg = $('graph');
-  const W = 960, H = 360, half = W / 2;
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  const ids = [...new Set(cc.flatMap((e) => [e.args.buyer, e.args.seller]))];
-  const spots = [[240, 80], [400, 300], [80, 300]]; // A top, B bottom right, C bottom left
-  const base = (i) => {
-    if (ids.length <= 3) return spots[i];
-    const t = -Math.PI / 2 + (2 * Math.PI * i) / ids.length;
-    return [240 + 160 * Math.cos(t), 190 + 120 * Math.sin(t)];
+  svg.setAttribute('viewBox', `0 0 ${out.width} ${out.height}`);
+  svg.style.width = `${out.width}px`;
+  svg.style.height = `${out.height}px`;
+  svg.innerHTML = out.svg;
+  graphInput.unplaced = out.labels.filter((l) => !l.box).length;
+  $('nettingNote').textContent = noteBase + (out.amountsDropped ? ' Too many directions to label at this width; the purchase list below has every amount.' : '');
+}
+
+// For the capture check: text in the picture that touches other text, a box it does not
+// belong to or a line, or leaves the picture. The lines of one card count as one unit.
+function overlaps() {
+  const svg = $('graph');
+  const sb = svg.getBoundingClientRect();
+  const ownerOf = (el) => el.closest('a, g') ?? el;
+  const texts = [...svg.querySelectorAll('text')].map((el) => ({ el, r: el.getBoundingClientRect(), owner: ownerOf(el), text: el.textContent }));
+  const rects = [...svg.querySelectorAll('rect')].map((el) => ({ r: el.getBoundingClientRect(), owner: ownerOf(el) }));
+  const lines = [...svg.querySelectorAll('line')].map((el) => ({
+    x1: sb.left + +el.getAttribute('x1'), y1: sb.top + +el.getAttribute('y1'), x2: sb.left + +el.getAttribute('x2'), y2: sb.top + +el.getAttribute('y2'),
+  }));
+  const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const segHit = (s, r) => {
+    for (let i = 0; i <= 40; i++) {
+      const x = s.x1 + ((s.x2 - s.x1) * i) / 40, y = s.y1 + ((s.y2 - s.y1) * i) / 40;
+      if (x > r.left && x < r.right && y > r.top && y < r.bottom) return true;
+    }
+    return false;
   };
-  const pos = (a, dx) => {
-    const [x, y] = base(ids.indexOf(a));
-    return [x + dx, y];
-  };
-  const pair = {};
-  for (const e of cc) {
-    const k = `${e.args.buyer}>${e.args.seller}`;
-    pair[k] = (pair[k] ?? 0n) + e.args.amount;
-  }
-  const edge = (a, b, dx, off, cls, text) => {
-    const [x1, y1] = pos(a, dx), [x2, y2] = pos(b, dx);
-    const vx = x2 - x1, vy = y2 - y1, L = Math.hypot(vx, vy) || 1;
-    const ux = vx / L, uy = vy / L, nx = -uy, ny = ux;
-    const trimA = 64, trimB = 70;
-    const sx = x1 + ux * trimA + nx * off, sy = y1 + uy * trimA + ny * off;
-    const ex = x2 - ux * trimB + nx * off, ey = y2 - uy * trimB + ny * off;
-    const side = off === 0 ? 1 : Math.sign(off);
-    const gap = off === 0 ? 18 : 14;
-    const lx = (sx + ex) / 2 + nx * gap * side, ly = (sy + ey) / 2 + ny * gap * side;
-    const anchor = nx * side > 0.35 ? 'start' : nx * side < -0.35 ? 'end' : 'middle';
-    const dy = ny * side > 0.35 ? 14 : ny * side < -0.35 ? -4 : 5;
-    const net = cls === 'net';
-    return `<line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="${net ? 'var(--accent)' : 'var(--muted)'}"
-        stroke-width="${net ? 4 : 1.5}" ${net ? '' : 'stroke-dasharray="5 4"'} marker-end="url(#m-${cls})"/>
-      <text x="${lx.toFixed(1)}" y="${(ly + dy).toFixed(1)}" text-anchor="${anchor}" class="halo ${net ? 't15 w600' : 't13'}" fill="${net ? 'var(--accent)' : 'var(--muted)'}">${text}</text>`;
-  };
-  const node = (a, dx) => {
-    const [x, y] = pos(a, dx);
-    return `<rect x="${x - 64}" y="${y - 20}" width="128" height="40" rx="20" fill="var(--panel)" stroke="var(--ink)" stroke-width="1.5"/>
-      <text x="${x}" y="${y + 5}" text-anchor="middle" class="t15 w600" fill="var(--ink)">${esc(label(a))}</text>`;
-  };
-  let body = `<defs>
-    <marker id="m-gross" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
-    <marker id="m-net" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/></marker></defs>
-    <text x="${half / 2}" y="24" text-anchor="middle" class="t15" fill="var(--muted)">${cc.length} purchases on credit</text>
-    <text x="${half + half / 2}" y="24" text-anchor="middle" class="t15 w600" fill="var(--accent)">${legs.length} payment${legs.length === 1 ? '' : 's'} after netting</text>
-    <line x1="${half}" y1="48" x2="${half}" y2="${H - 16}" stroke="var(--line)"/>`;
-  for (const [k, v] of Object.entries(pair)) {
-    const [a, b] = k.split('>');
-    body += edge(a, b, 0, 9, 'gross', usd(v));
-  }
-  for (const a of ids) body += node(a, 0);
-  for (const e of legs) body += edge(e.args.debtor, e.args.creditor, half, 0, 'net', usd(e.args.amount));
-  for (const a of ids) body += node(a, half);
-  svg.innerHTML = body;
+  const bad = [];
+  texts.forEach((u, i) => {
+    if (u.r.left < sb.left - 0.5 || u.r.right > sb.right + 0.5 || u.r.top < sb.top - 0.5 || u.r.bottom > sb.bottom + 0.5) bad.push(`outside: ${u.text}`);
+    for (const v of texts.slice(i + 1)) if (!(u.owner === v.owner && u.owner !== u.el) && hit(u.r, v.r)) bad.push(`text: ${u.text} / ${v.text}`);
+    for (const k of rects) if (k.owner !== u.owner && hit(u.r, k.r)) bad.push(`box: ${u.text}`);
+    if (u.owner === u.el || u.owner.tagName === 'a' || u.owner.classList.contains('g-card')) for (const s of lines) if (segHit(s, u.r)) bad.push(`line: ${u.text}`);
+  });
+  if (graphInput?.unplaced) bad.push(`${graphInput.unplaced} label(s) left out for lack of room`);
+  return bad;
+}
+
+function urlFor(c) {
+  const q = new URLSearchParams(location.search);
+  if (!single) q.set('view', view.id);
+  if (cycleSel != null) q.set('cycle', String(c));
+  else q.delete('cycle');
+  if (stateSel) q.set('state', stateSel);
+  else q.delete('state');
+  const s = q.toString();
+  return location.pathname + (s ? '?' + s : '');
 }
 
 function fail(e) {
@@ -280,7 +735,35 @@ function fail(e) {
   show('error');
 }
 
-$('cycle').addEventListener('change', () => render().catch(fail));
-$('refresh').addEventListener('click', () => load().catch(fail));
-$('retry').addEventListener('click', () => load().catch(fail));
-load().catch(fail);
+// wiring
+$('view').addEventListener('change', () => {
+  stateSel = null;
+  openView(views.find((v) => v.id === $('view').value)).catch(fail);
+});
+$('cycle').addEventListener('change', async () => {
+  try {
+    cycleSel = BigInt($('cycle').value);
+    stateSel = null;
+    data.cycle = cycleSel;
+    data.cyc = await loadCycle(cycleSel);
+    render();
+  } catch (e) {
+    fail(e);
+  }
+});
+for (const [id, s] of [['btnPurchases', 'purchases'], ['btnSettlement', 'settlement']])
+  $(id).addEventListener('click', () => {
+    stateSel = s;
+    render();
+  });
+$('refresh').addEventListener('click', () => refresh(true).catch(fail));
+$('retry').addEventListener('click', () => (view ? openView(view) : boot()).catch(fail));
+let rz = 0;
+new ResizeObserver(() => {
+  cancelAnimationFrame(rz);
+  rz = requestAnimationFrame(drawGraph);
+}).observe($('graphBox'));
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && data) schedule();
+});
+boot().catch(fail);
