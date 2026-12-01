@@ -444,6 +444,12 @@ export class PaymentAgent {
     return this.payOrder(terms, payTo, quoted, 'purchase');
   }
 
+  /** A plain payment to a known address (the timing probe): same checks, no ledger lookup. */
+  async payPlain(terms: Terms, payTo: Address, amount: bigint): Promise<Payment> {
+    await this.verifyOrder(terms, payTo, 'the agreed recipient', amount, 'the agreed amount');
+    return this.payOrder(terms, payTo, amount, 'payment');
+  }
+
   /** Fee check, prepare, field-by-field check of what is signed, sign, submit, wait. */
   private async payOrder(terms: Terms, box: Address, owed: bigint, subject: string): Promise<Payment> {
     const t = this.hsp.token;
