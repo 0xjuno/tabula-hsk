@@ -125,7 +125,7 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
     mapping(address agent => uint256) public agentCap;
     mapping(uint64 cycleId => mapping(address agent => uint256)) public agentSpent;
     /// @notice External payments a creditor already confirmed, per chain id and transaction.
-    mapping(uint256 chainId => mapping(bytes32 paymentTx => bool)) public paymentConfirmed;
+    mapping(address creditor => mapping(bytes32 paymentTx => bool)) public paymentConfirmed;
 
     mapping(uint64 cycleId => Cycle) internal _cycles;
     mapping(uint64 cycleId => address[]) internal _participants;
@@ -144,6 +144,7 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
     event AgentAuthorized(address indexed member, address indexed agent);
     event AgentRevoked(address indexed member, address indexed agent);
     event AgentCapSet(address indexed member, address indexed agent, uint256 cap);
+    event NonceBurned(address indexed agent, uint256 nonce);
     event PayoutChanged(address indexed member, address payout);
     event ChargeRecorded(
         uint64 indexed cycle,
@@ -203,7 +204,7 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
     error BadConfig();
     error AgentCapExceeded(address agent, uint256 spent, uint256 cap);
     error NotCreditor(uint256 legId, address caller);
-    error PaymentAlreadyConfirmed(uint256 chainId, bytes32 paymentTx);
+    error PaymentAlreadyConfirmed(address creditor, bytes32 paymentTx);
 
     // ----------------------------------------------------------- constructor
 
@@ -275,6 +276,16 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
         delete agentOf[agent];
         delete agentCap[agent];
         emit AgentRevoked(msg.sender, agent);
+    }
+
+    /// @notice An agent retires one of its own Tab nonces, so a Tab it signed can never be
+    /// recorded later. Used when the ledger refused a purchase on credit and the agent's company
+    /// paid for it another way: the refused call is public, and without this anyone could
+    /// replay it once the buyer has room on its line again.
+    function burnNonce(uint256 nonce) external {
+        if (nonceUsed[msg.sender][nonce]) revert NonceUsed(msg.sender, nonce);
+        nonceUsed[msg.sender][nonce] = true;
+        emit NonceBurned(msg.sender, nonce);
     }
 
     function hashBinding(address member, address agent, uint256 nonce) public view returns (bytes32) {
@@ -535,9 +546,10 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
     /// @notice The creditor of a leg confirms a payment that did not go through the leg's
     /// settlement address: an HSP payment settled on another chain, or paid straight to the
     /// creditor. `paymentTx` is the payment transaction on `chainId` and `ref` the HSP payment
-    /// request id (or any reference). Each (chainId, paymentTx) can be confirmed once.
-    /// Only the creditor may call this, and it can only lower what is owed to itself, so the
-    /// ledger trusts nobody new. Anything above the open amount is ignored.
+    /// request id (or any reference). A creditor can use each payment transaction once, across
+    /// all its legs and whatever chain id it names; another creditor's use of the same hash does
+    /// not block it. Only the creditor may call this, and it can only lower what is owed to
+    /// itself, so the ledger trusts nobody new. Anything above the open amount is ignored.
     function confirmPaid(uint256 legId, uint256 amount, uint256 chainId, bytes32 paymentTx, bytes32 ref)
         external
         nonReentrant
@@ -547,8 +559,8 @@ contract TabulaLedger is EIP712, ReentrancyGuard {
         if (msg.sender != L.creditor) revert NotCreditor(legId, msg.sender);
         if (L.status != LegStatus.Open && L.status != LegStatus.Overdue) revert LegNotOpen(legId);
         if (amount == 0 || paymentTx == bytes32(0)) revert BadAmount();
-        if (paymentConfirmed[chainId][paymentTx]) revert PaymentAlreadyConfirmed(chainId, paymentTx);
-        paymentConfirmed[chainId][paymentTx] = true;
+        if (paymentConfirmed[msg.sender][paymentTx]) revert PaymentAlreadyConfirmed(msg.sender, paymentTx);
+        paymentConfirmed[msg.sender][paymentTx] = true;
         uint256 remaining = uint256(L.amount) - L.paid;
         uint256 take = amount < remaining ? amount : remaining;
         (bool settledNow, bool onTime) = _applyPayment(L, take);

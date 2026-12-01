@@ -16,7 +16,7 @@ remappings = ["@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/"]
 fs_permissions = [{ access = "read-write", path = "./deployments" }]
 
 [profile.default.fuzz]
-runs = 512
+runs = 10000
 
 [rpc_endpoints]
 hsk_testnet = "https://testnet.hsk.xyz"

@@ -689,10 +689,13 @@ contract TabulaLedgerTest is Test {
         assertEq(ledger.getLeg(0).paid, 25 * U);
         assertEq(ledger.exposureOf(ownerA), 35 * U);
 
-        // the same payment cannot be booked twice
+        // the same payment cannot be booked twice, not even by naming another chain
         vm.prank(ownerC);
-        vm.expectRevert(abi.encodeWithSelector(TabulaLedger.PaymentAlreadyConfirmed.selector, 11155111, tx0));
+        vm.expectRevert(abi.encodeWithSelector(TabulaLedger.PaymentAlreadyConfirmed.selector, ownerC, tx0));
         ledger.confirmPaid(0, 25 * U, 11155111, tx0, ref);
+        vm.prank(ownerC);
+        vm.expectRevert(abi.encodeWithSelector(TabulaLedger.PaymentAlreadyConfirmed.selector, ownerC, tx0));
+        ledger.confirmPaid(0, 25 * U, 133, tx0, ref);
 
         // a second payment finishes the leg; anything above the open amount is ignored
         vm.prank(ownerC);
@@ -724,6 +727,47 @@ contract TabulaLedgerTest is Test {
         assertFalse(frozen);
         assertEq(late, 1);
         assertEq(open, 0);
+    }
+
+    function test_confirmPaid_anotherCreditorCannotBlockAPayment() public {
+        // A buys from B and from C: two legs, owed to two different creditors
+        _charge(agentA, agentB, 30 * U);
+        _charge(agentA, agentC, 20 * U);
+        _endCycle();
+        ledger.closeCycle();
+        uint256 legToB = ledger.getLeg(0).creditor == ownerB ? 0 : 1;
+        uint256 legToC = 1 - legToB;
+        assertEq(ledger.getLeg(legToC).creditor, ownerC);
+        bytes32 t = keccak256("A's HSP payment to B");
+        // C, creditor of the other leg, books the hash of A's payment to B for its own leg first
+        vm.prank(ownerC);
+        ledger.confirmPaid(legToC, 1, 11155111, t, bytes32(0));
+        // B can still book it for its own leg
+        vm.prank(ownerB);
+        ledger.confirmPaid(legToB, 30 * U, 11155111, t, bytes32(0));
+        assertEq(uint8(ledger.getLeg(legToB).status), uint8(TabulaLedger.LegStatus.Paid));
+    }
+
+    // ------------------------------------------------------------ nonce burn
+
+    function test_burnNonce_aRefusedTabCannotBeReplayed() public {
+        // C (limit 100) signs a Tab for 150: refused on chain, but the signed call is public
+        TabulaLedger.Tab memory t = _tab(agentC, agentB, 150 * U);
+        bytes memory sig = _sign(kC, t);
+        vm.expectRevert(abi.encodeWithSelector(TabulaLedger.CreditLimitExceeded.selector, ownerC, 150 * U, 100 * U));
+        ledger.recordCharge(t, sig);
+        // C's company pays for it another way and its agent burns the nonce
+        vm.prank(agentC);
+        ledger.burnNonce(t.nonce);
+        // later C has room again (it sold 200), and someone replays the old Tab: refused
+        _charge(agentA, agentC, 200 * U);
+        vm.expectRevert(abi.encodeWithSelector(TabulaLedger.NonceUsed.selector, agentC, t.nonce));
+        ledger.recordCharge(t, sig);
+        // burning a used nonce, or burning twice, reverts
+        vm.prank(agentC);
+        vm.expectRevert(abi.encodeWithSelector(TabulaLedger.NonceUsed.selector, agentC, t.nonce));
+        ledger.burnNonce(t.nonce);
+        assertTrue(ledger.nonceUsed(agentC, t.nonce));
     }
 
     function testFuzz_nettingConservesPositions(uint8[24] calldata pick, uint16[24] calldata amt) public {
