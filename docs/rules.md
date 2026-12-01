@@ -10,6 +10,7 @@ that anyone can read in the explorer.
 | --- | --- |
 | A member is a company whose address holds an approved HSK Chain KYC SBT (status APPROVED, level BASIC or higher) | `join`, `kycLevel` |
 | A member binds agents. The agent countersigns an EIP-712 `AgentBinding(member, agent, nonce)`, so nobody can bind someone else's agent | `authorizeAgent` |
+| Each agent has a per-cycle cap on what it may buy, set by its member when binding and changeable later. The company's credit limit still applies on top | `authorizeAgent(agent, cap, sig)`, `setAgentCap` |
 | Agents may be EOAs or ERC-1271 contract wallets | `SignatureChecker` |
 | Both sides of a purchase must still be KYC approved at the moment of the purchase. Revoking the SBT stops new credit immediately | `_checkCredit` |
 | A member cannot trade with itself | `SelfDealing` |
@@ -22,6 +23,7 @@ Anyone (normally the seller) submits it with `recordCharge`. The ledger rejects 
 - the signature is not the buyer agent's (`BadSignature`), the nonce was used (`NonceUsed`) or the deadline passed (`TabExpired`)
 - the buyer's company is frozen for an overdue settlement (`MemberIsFrozen`)
 - the buyer's exposure after the purchase would exceed its credit limit (`CreditLimitExceeded(member, exposure, limit)`)
+- the buyer agent's purchases in this cycle would exceed its cap (`AgentCapExceeded(agent, spent, cap)`); checked after the credit limit
 
 No money moves. The buyer's company gets a payable and the seller's company a receivable in
 the current cycle.
@@ -58,6 +60,11 @@ offset purchases, so an agent that sells can buy more without any money changing
   address and refunds any excess to the debtor. Partial payments reduce exposure immediately.
 - A leg fully collected by its due time counts as on time; after it, as late.
 - No operator reports payments. The proof is the token balance at an address only the ledger controls.
+- When a payment cannot reach the deposit address (HSP paid on another network, for example a
+  mainnet ledger while HSP QA pays on testnet), the leg's creditor may record it with
+  `confirmPaid(leg, amount, chainId, paymentTx, ref)`. Only the creditor can call it, each
+  `(chainId, paymentTx)` counts once, and anything above the amount still due is ignored. It
+  counts as on time or late exactly like `collect`.
 
 ## Overdue
 
