@@ -16,17 +16,19 @@ and A2A Settlement). Built from scratch during the hackathon; the first commit i
 - No float in agent wallets. Without credit every agent wallet has to be prefunded for
   what it might spend. With Tabula agent wallets hold $0; the company treasury pays only the
   net amount once per cycle.
-- Bounded loss. A stolen agent key can run up debt only to its company's credit limit, and
-  the limit itself is public on chain.
+- Bounded loss. Each agent key has a per-cycle cap set by its company, so a stolen key can run
+  up at most that cap; the company's credit limit, public on chain, bounds the total.
 - Fewer payments. Twelve purchases between three agents settle with two payments.
 
 ## How it works
 
-1. Members are companies holding an approved HSK Chain KYC SBT. Each member authorizes its
-   agents (EOA keys or ERC-1271 wallets).
+1. Members are companies holding an approved HSK Chain KYC SBT. Each member binds its agents
+   (EOA keys or ERC-1271 wallets). The agent countersigns the binding, and the member sets how
+   much that agent may buy per cycle.
 2. A seller agent quotes a price; the buyer agent signs an EIP-712 `Tab`; the seller submits
    it with `recordCharge`. The ledger checks signature, nonce, KYC status of both sides, the
-   freeze flag and the buyer's credit limit, and records a payable and a receivable.
+   freeze flag, the buyer's credit limit and the buyer agent's cap, and records a payable and
+   a receivable.
 3. Credit limit = KYC level base (BASIC 100, ADVANCED 250, PREMIUM 500, ULTIMATE 1,000 in the
    demo deployment) x (1 + 10% per on-time settlement, up to +100%) x (1 - 25% per late
    settlement), halved per overdue flag. Exposure counts unpaid settlements plus the net
@@ -34,14 +36,63 @@ and A2A Settlement). Built from scratch during the hackathon; the first commit i
 4. `closeCycle` nets every participant multilaterally and opens at most `participants - 1`
    settlement legs. Each leg has its own deposit address (a CREATE2 `SettlementBox`) known
    before deployment.
-5. The debtor pays the leg's deposit address through HSP. `collect` reads the box balance,
-   forwards it to the creditor and records an on-time or late settlement. Nobody has to be
-   trusted to report the payment.
-6. `flagOverdue` after the due time freezes the debtor: its next purchase reverts on chain
+5. Each leg is paid through HSP by two agents. The company owed the leg has its agent open an
+   HSP order (`create_order`) with `pay_to` set to the leg's deposit address. The paying
+   company's agent reads it back (`get_order`) and goes on only if recipient, chain, token,
+   amount and merchant name match the leg on chain and the fee HSP adds (`estimate_fee`) is
+   under a cap. Then `prepare_payment`, where the EIP-712 authorization is checked again field
+   by field, the signature, `finalize_payment`, `submit_payment` and `query_payment`.
+   `collect` reads the box balance, forwards it to the creditor and records an on-time or late
+   settlement. Nobody has to be trusted to report the payment.
+6. When the ledger refuses a purchase (over the limit, frozen, agent cap), the revert stays on
+   chain and the seller's agent answers with an HSP order payable to its own company. The
+   buyer's company pays it after the same checks, against the payout address the ledger has
+   for the seller, and the seller delivers once HSP reports it paid and the transfer is on
+   chain. Credit when the ledger allows it, payment now when it does not.
+7. `flagOverdue` after the due time freezes the debtor: its next purchase reverts on chain
    until the leg is paid.
 
 There is no admin key and no upgrade path. Exact rules: [docs/rules.md](docs/rules.md).
 What can go wrong and what bounds it: [docs/threat-model.md](docs/threat-model.md).
+
+## What proves a payment, per network
+
+- HSK testnet. HSP QA pays in USDC `0x8FE3cB719Ee4410E236Cd6b72ab1fCDC06eF53c6` on chain
+  133, the token the ledger settles in, so the money lands in the leg's deposit address and
+  `collect` proves it from the balance.
+- HSK mainnet. HSP QA only offers test networks (`get_chain_config` on 2026-12-01, saved in
+  `demo/hsp/133/chain-config.json`), so a mainnet ledger's deposit addresses would stay
+  empty. There the company owed the leg has its agent find the transfer on the chain HSP paid
+  on and record it with `confirmPaid(leg, amount, chainId, paymentTx, hspRequestId)`. That is
+  a receipt from the payee, not a balance: only the creditor can call it, so a company can
+  only clear money owed to itself, and each payment transaction counts once. The agents switch
+  to this mode with `TABULA_SETTLE_CHAIN` and `TABULA_SETTLE_TOKEN`. Not deployed on mainnet
+  yet.
+- Local runs. A stand-in for HSP's server (`agents/test/fake-hsp.ts`) answers the eight tools
+  with the response shapes the QA server returned. Nothing it produces is presented as an HSP
+  payment.
+
+## Design decisions and what we gave up
+
+- One deposit address per leg. An HSP order carries a plain `pay_to` and no memo the ledger
+  could read, so the address is the memo: money in that address belongs to that leg. The cost
+  is a small contract deployed on first collect (`collect` used about 212,000 gas on testnet).
+- Netting on chain. `closeCycle` costs gas (197,000 to 359,000 on testnet for three companies,
+  under 5M for the 32 participant cap), but every member can recompute its own leg from public
+  events instead of trusting a clearing operator.
+- No admin key, no upgrade. A bug means a new deployment and members moving over. We accept
+  that for a contract whose job is to hold other companies' receivables.
+- Limits from KYC level and settlement history only. Coarse, but anyone can check a
+  counterparty's limit before selling to it on credit.
+- Payee receipts instead of a bridge on mainnet. We looked at carrying the payment proof
+  across chains (Chainlink CCIP lists HSK testnet) and chose the creditor's own confirmation:
+  the only party that could lie is the one that loses by lying.
+- Testnet runs at 1/100 scale. We hold tens of test USDC, so prices and limits are divided by
+  100 (`TABULA_SCALE=0.01`, deployed with `LIMIT_UNIT=10000`). Same code path; a rehearsal on
+  a fork caught that limits and prices have to be scaled together, and the demo now refuses to
+  start when they are not.
+- Not built: a mutual default fund for creditors assigned a leg from a company they never
+  traded with (see the threat model), and disputes over delivered services.
 
 ## Live on HSK Chain testnet
 
@@ -81,15 +132,17 @@ comes from `node agents/scripts/evidence-table.mjs <results file>`.
 
 ## Agents
 
-- `agents/src/agent.ts` an agent sells over HTTP (`/quote`, `/purchase`) and buys from other
-  agents. The seller records the buyer's signed Tab on the ledger and delivers only if the
-  ledger accepted it.
+- `agents/src/agent.ts` an agent sells over HTTP (`/quote`, `/purchase`, `/paid`) and buys
+  from other agents. The seller records the buyer's signed Tab on the ledger and delivers only
+  if the ledger accepted it, or, when credit is refused, after its HSP order is paid.
 - `agents/src/mcp-server.ts` a Tabula MCP server, so any MCP client (Claude Code, Cursor, Codex)
   can act as a company's buying agent: `tabula_credit`, `tabula_catalog`,
   `tabula_buy_on_credit`, `tabula_obligations`, `tabula_settle`.
-- `agents/src/hsp.ts` the HSP rail: creates an HSP order whose `pay_to` is the leg's deposit
-  address, checks the returned EIP-712 authorization against the ledger leg (recipient, payer,
-  token, chain, amount) before signing, then finalizes, submits and polls to `payment-finalized`.
+- `agents/src/hsp.ts` the HSP rail. `SettlementAgent` (the company owed a leg) opens the
+  order; `PaymentAgent` (the company that owes, holding the treasury key) checks it against
+  the ledger and pays; `SellerDesk` takes payment now when credit is refused. All eight HSP
+  tools are called in a full run. Every response is kept under `demo/hsp/<chainId>/`.
+  `node agents/src/hsp-probe.ts` checks access and saves the tool list and chain config.
 - `agents/src/gateway.ts` an offline rail that signs the same EIP-3009 authorization, for local runs.
 - `dashboard/` a static page that reads the ledger and the explorer directly. Write its config
   with `TABULA_CHAIN=hsk-testnet node agents/scripts/dashboard-config.mjs`, serve the repository
@@ -108,18 +161,25 @@ comes from `node agents/scripts/evidence-table.mjs <results file>`.
 
 ## Run locally
 
+Needs Node 22.18+ and [Foundry](https://getfoundry.sh). From the repository root:
+
 ```
-forge test
-anvil
-DEPLOYER_KEY=$(cast wallet private-key --mnemonic "test test test test test test test test test test test junk" --mnemonic-index 0) \
-  forge script contracts/script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
-cd agents && npm install && npm run abi && TABULA_CHAIN=local npm run demo
+npm install
+npm run demo
 ```
 
-The demo asserts its own outcome (8 checks): twelve purchases accepted, an over-limit
-purchase rejected on chain, the cycle netted to two payments, both legs verified settled,
-agent wallets at $0, an overdue company frozen and its next purchase rejected, and the
-freeze lifted after a late payment with a smaller line.
+This starts a local chain, deploys the ledger, runs the full demo over the HSP rail against
+the local stand-in for HSP's server, then serves the dashboard and prints its link.
+`npm run demo -- --rail mock` pays legs with a direct EIP-3009 transfer instead, and
+`npm run demo -- --exit` stops after the checks. `npm test` runs the contract tests and the
+type check.
+
+The demo checks its own outcome. On the HSP rail, 11 checks: twelve purchases accepted on
+credit, an over-limit purchase rejected on chain and then paid now through HSP and delivered,
+the cycle netted to two payments, two dishonest HSP orders refused before signing, both legs
+verified settled, all eight HSP tools called, agent wallets at $0, an overdue company frozen
+and its next purchase rejected, and the freeze lifted after a late payment with a smaller
+line. The mock rail runs the 8 that do not involve HSP.
 
 ## Rehearse on a fork of HSK testnet
 
