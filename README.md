@@ -6,9 +6,8 @@ front, and agent wallets hold $0.
 
 ## For judges
 
-- The 3-minute demo video plays in the browser
-  [here](https://cdn.jsdelivr.net/gh/0xjuno/tabula-hsk@4428059/media/tabula-demo.mp4)
-  (also in the [release](https://github.com/0xjuno/tabula-hsk/releases/tag/demo-video-2026-12-03)),
+- The 3-minute demo video is on [YouTube](https://youtu.be/wCj-GhnZrlg)
+  (also [here](https://cdn.jsdelivr.net/gh/0xjuno/tabula-hsk@4428059/media/tabula-demo.mp4) as a file),
   and the live dashboard, which reads the ledger and the explorers with no backend, is at
   <https://0xjuno.github.io/tabula-hsk/>.
 - [Live on HSK Chain testnet, paid through HSP](#live-on-hsk-chain-testnet-paid-through-hsp)
