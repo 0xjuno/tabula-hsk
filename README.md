@@ -6,8 +6,11 @@ front, and agent wallets hold $0.
 
 ## For judges
 
-- The 3-minute demo video is at [VIDEO_URL], and the live dashboard, which reads the ledger and
-  the explorers with no backend, is at [LIVE_URL].
+- The 3-minute demo video is in the
+  [demo video release](https://github.com/0xjuno/tabula-hsk/releases/tag/demo-video-2026-12-03)
+  ([direct link](https://github.com/0xjuno/tabula-hsk/releases/download/demo-video-2026-12-03/tabula-demo.mp4)),
+  and the live dashboard, which reads the ledger and the explorers with no backend, is at
+  <https://0xjuno.github.io/tabula-hsk/>.
 - [Live on HSK Chain testnet, paid through HSP](#live-on-hsk-chain-testnet-paid-through-hsp)
   links each HSP order id to its Sepolia transfer and to the ledger transaction that booked it.
 - `npm install`, then `npm run demo` (Node 22.18+ and Foundry) runs the whole cycle locally
