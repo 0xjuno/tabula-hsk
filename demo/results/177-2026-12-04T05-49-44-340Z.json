@@ -1,0 +1,405 @@
+{
+  "chain": "HSK Chain",
+  "chainId": 177,
+  "ledger": "0x29640e1d2eA14D1B6540be588135E33F7E67f48E",
+  "token": "0x054ed45810DbBAb8B27668922D110669c9D88D0a",
+  "kycSbt": "0x80929f8b673843f57b6c5391cC55B7cAe123e8FD",
+  "tokenIsMock": false,
+  "kycSbtIsMock": true,
+  "startedAt": "2026-12-04T05:49:44.340Z",
+  "runLabel": null,
+  "steps": [
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "research-agent",
+      "seller": "translate-agent",
+      "service": "translate",
+      "units": 12,
+      "amount": "1200000",
+      "ok": true,
+      "txHash": "0xc6cc4d605a62072991bf30e700bde29941391d952bb16820a094e8b040044128",
+      "explorer": "https://hsk.blockscout.com/tx/0xc6cc4d605a62072991bf30e700bde29941391d952bb16820a094e8b040044128"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "translate-agent",
+      "seller": "compute-agent",
+      "service": "gpu-minutes",
+      "units": 13,
+      "amount": "1300000",
+      "ok": true,
+      "txHash": "0xcdc3776516368435b667dcd71acad5cd4e09cccf5df19fc45b42f6999ad9dbca",
+      "explorer": "https://hsk.blockscout.com/tx/0xcdc3776516368435b667dcd71acad5cd4e09cccf5df19fc45b42f6999ad9dbca"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "compute-agent",
+      "seller": "research-agent",
+      "service": "market-brief",
+      "units": 8,
+      "amount": "800000",
+      "ok": true,
+      "txHash": "0x9d721e76a78e035fb85411cfb5eebe20af856637a5c0c9519bafcb4a40372a0d",
+      "explorer": "https://hsk.blockscout.com/tx/0x9d721e76a78e035fb85411cfb5eebe20af856637a5c0c9519bafcb4a40372a0d"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "research-agent",
+      "seller": "compute-agent",
+      "service": "gpu-minutes",
+      "units": 9,
+      "amount": "900000",
+      "ok": true,
+      "txHash": "0x37bdcc0e2fec8afcaca2d86d8179f984d1a58a71f2f5f20b54b48a7d026f7322",
+      "explorer": "https://hsk.blockscout.com/tx/0x37bdcc0e2fec8afcaca2d86d8179f984d1a58a71f2f5f20b54b48a7d026f7322"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "translate-agent",
+      "seller": "research-agent",
+      "service": "market-brief",
+      "units": 7,
+      "amount": "700000",
+      "ok": true,
+      "txHash": "0x500a325013efa2dc3a78d42e80fe1b6f61e6fa279255b4e2c852abff2e8042d4",
+      "explorer": "https://hsk.blockscout.com/tx/0x500a325013efa2dc3a78d42e80fe1b6f61e6fa279255b4e2c852abff2e8042d4"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "compute-agent",
+      "seller": "translate-agent",
+      "service": "translate",
+      "units": 6,
+      "amount": "600000",
+      "ok": true,
+      "txHash": "0x6b888b1eb4a354026caa82878486151ebc411947e48b4ee668891a0eddf0a52e",
+      "explorer": "https://hsk.blockscout.com/tx/0x6b888b1eb4a354026caa82878486151ebc411947e48b4ee668891a0eddf0a52e"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "research-agent",
+      "seller": "translate-agent",
+      "service": "translate",
+      "units": 5,
+      "amount": "500000",
+      "ok": true,
+      "txHash": "0x45e4f3b16b21151a69383cf759576a25db35784cacb2477ffef57971c479ef49",
+      "explorer": "https://hsk.blockscout.com/tx/0x45e4f3b16b21151a69383cf759576a25db35784cacb2477ffef57971c479ef49"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "translate-agent",
+      "seller": "compute-agent",
+      "service": "gpu-minutes",
+      "units": 4,
+      "amount": "400000",
+      "ok": true,
+      "txHash": "0x0e087d4df8908754ddcffe45b5ede31ca929221408732134651dbcd00256644f",
+      "explorer": "https://hsk.blockscout.com/tx/0x0e087d4df8908754ddcffe45b5ede31ca929221408732134651dbcd00256644f"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "compute-agent",
+      "seller": "research-agent",
+      "service": "market-brief",
+      "units": 4,
+      "amount": "400000",
+      "ok": true,
+      "txHash": "0x23851c18674cf96a6a1fd9ba7f2b86f4115b11d657af04eafee7de0fb07c1570",
+      "explorer": "https://hsk.blockscout.com/tx/0x23851c18674cf96a6a1fd9ba7f2b86f4115b11d657af04eafee7de0fb07c1570"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "research-agent",
+      "seller": "compute-agent",
+      "service": "gpu-minutes",
+      "units": 11,
+      "amount": "1100000",
+      "ok": true,
+      "txHash": "0xd6f7ed625dd6547f8c8e52507516f8577b6f6a5c6090556ae1e87f15af6e4630",
+      "explorer": "https://hsk.blockscout.com/tx/0xd6f7ed625dd6547f8c8e52507516f8577b6f6a5c6090556ae1e87f15af6e4630"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "translate-agent",
+      "seller": "research-agent",
+      "service": "market-brief",
+      "units": 12,
+      "amount": "1200000",
+      "ok": true,
+      "txHash": "0x882d832b57f1253e6d413d973a22c6db5dfe2f4e313c4d20315a71ed1dd2ea41",
+      "explorer": "https://hsk.blockscout.com/tx/0x882d832b57f1253e6d413d973a22c6db5dfe2f4e313c4d20315a71ed1dd2ea41"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "compute-agent",
+      "seller": "translate-agent",
+      "service": "translate",
+      "units": 9,
+      "amount": "900000",
+      "ok": true,
+      "txHash": "0x0af6b62655f6cf5abaae6b2920c569f20e26a3d4962378050508e29015481d76",
+      "explorer": "https://hsk.blockscout.com/tx/0x0af6b62655f6cf5abaae6b2920c569f20e26a3d4962378050508e29015481d76"
+    },
+    {
+      "kind": "rejected",
+      "note": "over limit: Company C is KYC BASIC",
+      "buyer": "compute-agent",
+      "seller": "translate-agent",
+      "service": "translate",
+      "units": 25,
+      "amount": "2500000",
+      "ok": false,
+      "error": "CreditLimitExceeded(0xafF8070D88951De626467773DCd4dE00833686AF, 1500000, 375000)",
+      "txHash": "0x1642a95d4091c37c689d4fd8a7d7506c89ea9d571cc4ee4f4b883668d100663e",
+      "explorer": "https://hsk.blockscout.com/tx/0x1642a95d4091c37c689d4fd8a7d7506c89ea9d571cc4ee4f4b883668d100663e"
+    },
+    {
+      "kind": "tx",
+      "label": "compute-agent burns the nonce of its refused Tab",
+      "from": "AGENT_C",
+      "fn": "burnNonce",
+      "txHash": "0x796f2de7d389673d004a776c3072011421f8a080b1fc4f2f08d919a2908d2223",
+      "ok": true,
+      "gasUsed": "45892",
+      "explorer": "https://hsk.blockscout.com/tx/0x796f2de7d389673d004a776c3072011421f8a080b1fc4f2f08d919a2908d2223"
+    },
+    {
+      "kind": "paid-now",
+      "buyer": "compute-agent",
+      "seller": "translate-agent",
+      "amount": "2500000",
+      "rail": "hsp",
+      "status": "payment-safe",
+      "hspRequestId": "tabula-buy-982a487536",
+      "hspFlowId": "a95ae184-c222-40a2-aa36-000101bf1ad4",
+      "txHash": "0xe622f7b4b26ed505414dea53b9f371ea98672706033c9316b626eb07da239dd0",
+      "seconds": 168.1,
+      "timeline": {
+        "payment-submitted": 12.2,
+        "payment-included": 18.3,
+        "payment-safe": 168.1
+      },
+      "attributionVerified": false,
+      "delivered": true,
+      "explorer": "https://hsk.blockscout.com/tx/0xe622f7b4b26ed505414dea53b9f371ea98672706033c9316b626eb07da239dd0"
+    },
+    {
+      "kind": "tx",
+      "label": "keeper closes cycle 37",
+      "from": "DEPLOYER",
+      "fn": "closeCycle",
+      "txHash": "0x086e585fc40c3bbb44268c873de1a6d4ec1ea52d8cb22de4e2212a5c9cc05142",
+      "ok": true,
+      "gasUsed": "341869",
+      "explorer": "https://hsk.blockscout.com/tx/0x086e585fc40c3bbb44268c873de1a6d4ec1ea52d8cb22de4e2212a5c9cc05142"
+    },
+    {
+      "kind": "refused-terms",
+      "legId": "7",
+      "tamper": "pay_to is Company C's agent wallet",
+      "requestId": "tabula-leg-7-fdcc9e82",
+      "flowId": "926b7a27-427b-4b8a-b4f3-8b57ae4d9834",
+      "reason": "terms do not match ledger leg 7: pay_to 0xDB0690031fbCDbcC89401CB2eDECbb96273642EF is not the creditor's payout address 0xafF8070D88951De626467773DCd4dE00833686AF",
+      "via": "a2a message/send"
+    },
+    {
+      "kind": "refused-terms",
+      "legId": "7",
+      "tamper": "amount is doubled",
+      "requestId": "tabula-leg-7-8660d40f",
+      "flowId": "bdc81930-6539-48ae-a84e-055e81e8754d",
+      "reason": "terms do not match ledger leg 7: amount 1.2 USD, ledger leg 7 is 0.6",
+      "via": "a2a message/send"
+    },
+    {
+      "kind": "leg",
+      "legId": "7",
+      "debtor": "Company A (KYC PREMIUM)",
+      "creditor": "Company C (KYC BASIC)",
+      "amount": "600000",
+      "due": "1796364295",
+      "settlementAddress": "0x21A0b49a431D740961aaF4f55b8B9b3F343ba503"
+    },
+    {
+      "kind": "payment",
+      "legId": "7",
+      "rail": "hsp",
+      "payer": "Company A (KYC PREMIUM)",
+      "payTo": "0xafF8070D88951De626467773DCd4dE00833686AF",
+      "amount": "600267",
+      "status": "payment-safe",
+      "reference": "tabula-leg-7-4b47708b",
+      "txHash": "0x6d60f493a63fe02e41fa29dee0744ca2df2e929e3b7dfe3e24a6789bc06fb4c9",
+      "hspRequestId": "tabula-leg-7-4b47708b",
+      "hspFlowId": "5ccc8f4e-a4f9-4c6a-bf97-0aaa8a5b987c",
+      "attributionVerified": false,
+      "seconds": 172.8,
+      "timeline": {
+        "payment-submitted": 3.9,
+        "payment-included": 10,
+        "payment-safe": 172.7
+      },
+      "explorer": "https://hsk.blockscout.com/tx/0x6d60f493a63fe02e41fa29dee0744ca2df2e929e3b7dfe3e24a6789bc06fb4c9"
+    },
+    {
+      "kind": "tx",
+      "label": "Company C confirms leg 7 paid (HSP tabula-leg-7-4b47708b, chain 11155111 tx 0x6d60f493a63fe02e41fa29dee0744ca2df2e929e3b7dfe3e24a6789bc06fb4c9)",
+      "from": "OWNER_C",
+      "fn": "confirmPaid",
+      "txHash": "0x4dfb053e00b6fd4800b70b55bd3d0da5f4fbcda3a7a0a2ad569714a5930ca73c",
+      "ok": true,
+      "gasUsed": "80131",
+      "paymentChainId": 11155111,
+      "paymentTx": "0x6d60f493a63fe02e41fa29dee0744ca2df2e929e3b7dfe3e24a6789bc06fb4c9",
+      "paymentExplorer": "https://sepolia.etherscan.io/tx/0x6d60f493a63fe02e41fa29dee0744ca2df2e929e3b7dfe3e24a6789bc06fb4c9",
+      "explorer": "https://hsk.blockscout.com/tx/0x4dfb053e00b6fd4800b70b55bd3d0da5f4fbcda3a7a0a2ad569714a5930ca73c"
+    },
+    {
+      "kind": "leg",
+      "legId": "8",
+      "debtor": "Company B (KYC ADVANCED)",
+      "creditor": "Company C (KYC BASIC)",
+      "amount": "400000",
+      "due": "1796364295",
+      "settlementAddress": "0xB4dfd9b3B0c67FD0bE0922fb461fB77084C7A60c"
+    },
+    {
+      "kind": "payment",
+      "legId": "8",
+      "rail": "hsp",
+      "payer": "Company B (KYC ADVANCED)",
+      "payTo": "0xafF8070D88951De626467773DCd4dE00833686AF",
+      "amount": "400170",
+      "status": "payment-safe",
+      "reference": "tabula-leg-8-aaf43484",
+      "txHash": "0x0a559ef635d5a1d10a8333cdc5b86bcca944c5b6058177d2f4cede9bef4b0074",
+      "hspRequestId": "tabula-leg-8-aaf43484",
+      "hspFlowId": "f14ecc20-3f56-455f-b02b-af5f05554f92",
+      "attributionVerified": false,
+      "seconds": 196.9,
+      "timeline": {
+        "payment-submitted": 3.9,
+        "payment-included": 22.2,
+        "payment-safe": 196.9
+      },
+      "explorer": "https://hsk.blockscout.com/tx/0x0a559ef635d5a1d10a8333cdc5b86bcca944c5b6058177d2f4cede9bef4b0074"
+    },
+    {
+      "kind": "tx",
+      "label": "Company C confirms leg 8 paid (HSP tabula-leg-8-aaf43484, chain 11155111 tx 0x0a559ef635d5a1d10a8333cdc5b86bcca944c5b6058177d2f4cede9bef4b0074)",
+      "from": "OWNER_C",
+      "fn": "confirmPaid",
+      "txHash": "0xdcf04d2a846f479af6d33be4bdef18657fae9fcb136ee8dc3c778de462f1bd34",
+      "ok": true,
+      "gasUsed": "80119",
+      "paymentChainId": 11155111,
+      "paymentTx": "0x0a559ef635d5a1d10a8333cdc5b86bcca944c5b6058177d2f4cede9bef4b0074",
+      "paymentExplorer": "https://sepolia.etherscan.io/tx/0x0a559ef635d5a1d10a8333cdc5b86bcca944c5b6058177d2f4cede9bef4b0074",
+      "explorer": "https://hsk.blockscout.com/tx/0xdcf04d2a846f479af6d33be4bdef18657fae9fcb136ee8dc3c778de462f1bd34"
+    }
+  ],
+  "hsp": {
+    "server": "mcp-qa.hashkeymerchant.com",
+    "merchantName": "Tabula",
+    "mode": "receipt",
+    "paymentChainId": 11155111,
+    "token": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+    "network": "sepolia",
+    "toolsCalled": [
+      "get_chain_config",
+      "create_order",
+      "get_order",
+      "estimate_fee",
+      "prepare_payment",
+      "finalize_payment",
+      "submit_payment",
+      "query_payment"
+    ]
+  },
+  "summary": {
+    "trades": 12,
+    "grossVolume": "10000000",
+    "payments": 2,
+    "netMoved": "1000000",
+    "prefundWithoutCredit": "10000000",
+    "prefundWithTabula": "0",
+    "agentWalletsHeld": [
+      "0",
+      "0",
+      "0"
+    ],
+    "treasuryChange": [
+      {
+        "company": "Company A (KYC PREMIUM)",
+        "change": "-600267"
+      },
+      {
+        "company": "Company B (KYC ADVANCED)",
+        "change": "-400170"
+      },
+      {
+        "company": "Company C (KYC BASIC)",
+        "change": "1000437"
+      }
+    ]
+  },
+  "checks": [
+    {
+      "name": "twelve purchases accepted on credit",
+      "ok": true,
+      "detail": "12"
+    },
+    {
+      "name": "over-limit purchase rejected on chain",
+      "ok": true,
+      "detail": "CreditLimitExceeded(0xafF8070D88951De626467773DCd4dE00833686AF, 1500000, 375000)"
+    },
+    {
+      "name": "over-limit purchase paid now through HSP and delivered",
+      "ok": true,
+      "detail": "tabula-buy-982a487536"
+    },
+    {
+      "name": "tampered HSP terms refused before signing",
+      "ok": true,
+      "detail": "2/2, box 2896698 -> 2896698"
+    },
+    {
+      "name": "cycle nets to two payments",
+      "ok": true,
+      "detail": "12 -> 2"
+    },
+    {
+      "name": "both legs verified settled on chain",
+      "ok": true,
+      "detail": "[true,true]"
+    },
+    {
+      "name": "agent wallets never held money",
+      "ok": true,
+      "detail": "0,0,0"
+    },
+    {
+      "name": "all eight HSP tools called",
+      "ok": true,
+      "detail": "get_chain_config,create_order,get_order,estimate_fee,prepare_payment,finalize_payment,submit_payment,query_payment"
+    }
+  ],
+  "finishedAt": "2026-12-04T06:01:37.565Z",
+  "links": {
+    "ledger": "https://hsk.blockscout.com/address/0x29640e1d2eA14D1B6540be588135E33F7E67f48E"
+  }
+}
