@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tabula live cycle</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --panel: #ffffff; --ink: #16181b; --muted: #5f656b; --line: #e2e3e0; --accent: #1f5fd6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --bg: #111315; --panel: #181b1e; --ink: #eceeef; --muted: #a3a9af; --line: #2a2e33; --accent: #5b9cff; }
+  }
+  :root[data-theme="dark"] { --bg: #111315; --panel: #181b1e; --ink: #eceeef; --muted: #a3a9af; --line: #2a2e33; --accent: #5b9cff; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 16px/1.4 system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  .top { display: flex; align-items: flex-end; gap: 48px; padding: 20px 28px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .num .k { color: var(--muted); font-size: 15px; }
+  .num .v { font-size: 72px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.05; }
+  .num.on .v { color: var(--accent); }
+  .arrow { font-size: 48px; color: var(--muted); padding-bottom: 6px; }
+  #line { color: var(--muted); font-size: 15px; margin-left: auto; text-align: right; max-width: 420px; }
+  iframe { flex: 1; width: 100%; border: 0; background: var(--bg); }
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="num"><div class="k" id="kP">Purchases</div><div class="v" id="nP">&nbsp;</div></div>
+  <div class="arrow">&rarr;</div>
+  <div class="num" id="payBox"><div class="k">Payments after netting</div><div class="v" id="nL">&nbsp;</div></div>
+  <div class="num" id="movBox"><div class="k" id="kM">Traded on credit</div><div class="v" id="nM">&nbsp;</div></div>
+  <div id="line">Reading the ledger on HSK Chain&hellip;</div>
+</div>
+<iframe id="dash" title="Tabula dashboard"></iframe>
+<script type="module">
+// Read-only live view of one clearing cycle, for a screen that only shows a page. No keys, no
+// buttons: it reads the ledger from the public RPC every 2 seconds and shows the cycle that is
+// open when it loads (or ?cycle=N). When that cycle is netted on chain, the numbers switch to the
+// payments left after netting. The full dashboard sits below.
+import { createPublicClient, http, formatUnits } from 'https://cdn.jsdelivr.net/npm/viem@2.21.54/+esm';
+
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+if (params.get('theme') === 'dark' || params.get('theme') === 'light') document.documentElement.dataset.theme = params.get('theme');
+const usd = (v) => '$' + Number(formatUnits(BigInt(v), 6)).toFixed(2);
+const hhmm = (t) => new Date(Number(t) * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const abi = [
+  { type: 'function', name: 'openCyclePlusOne', inputs: [], outputs: [{ type: 'uint64' }], stateMutability: 'view' },
+  { type: 'function', name: 'cycleEnd', inputs: [{ type: 'uint64' }], outputs: [{ type: 'uint256' }], stateMutability: 'view' },
+  { type: 'function', name: 'getCycle', inputs: [{ type: 'uint64' }], outputs: [{ type: 'tuple', components: [
+    { name: 'closed', type: 'bool' }, { name: 'charges', type: 'uint32' }, { name: 'firstLeg', type: 'uint32' },
+    { name: 'legCount', type: 'uint32' }, { name: 'closedAt', type: 'uint64' }, { name: 'gross', type: 'uint128' },
+    { name: 'netMoved', type: 'uint128' }] }], stateMutability: 'view' },
+];
+
+const nets = await (await fetch('./networks.json', { cache: 'no-store' })).json();
+const view = nets.views.find((v) => v.id === params.get('view')) ?? nets.views.find((v) => v.chainId === 177) ?? nets.views[0];
+const client = createPublicClient({ transport: http(view.rpc) });
+const read = (functionName, args = []) => client.readContract({ address: view.ledger, abi, functionName, args });
+$('dash').src = `./?view=${view.id}&live=1${params.get('theme') ? `&theme=${params.get('theme')}` : ''}`;
+
+let watch = params.get('cycle') ? BigInt(params.get('cycle')) : null;
+let wasClosed = null;
+
+async function tick() {
+  const open = await read('openCyclePlusOne');
+  if (watch === null) {
+    if (open === 0n) {
+      $('line').textContent = `${view.title}. No cycle is trading right now; this page shows the next one.`;
+      return;
+    }
+    watch = open - 1n;
+  }
+  const cy = await read('getCycle', [watch]);
+  $('kP').textContent = `Purchases in cycle ${watch}`;
+  $('nP').textContent = String(cy.charges);
+  if (cy.closed) {
+    $('nL').textContent = String(cy.legCount);
+    $('kM').textContent = 'Money moved';
+    $('nM').textContent = usd(cy.netMoved);
+    $('line').textContent = `Netted on HSK Chain mainnet at ${hhmm(cy.closedAt)}: ${cy.charges} purchases, ${cy.legCount} payments.`;
+    if (wasClosed === false) {
+      $('payBox').classList.add('on');
+      $('movBox').classList.add('on');
+      // the dashboard below reads logs from the explorer, which indexes a few seconds later;
+      // reopen it on this cycle's settlement view once it has had time to catch up
+      setTimeout(() => { $('dash').src = `./?view=${view.id}&cycle=${watch}&state=settlement&live=1${params.get('theme') ? `&theme=${params.get('theme')}` : ''}`; }, 6000);
+    }
+  } else {
+    $('nL').textContent = '?';
+    $('kM').textContent = 'Traded on credit';
+    $('nM').textContent = usd(cy.gross);
+    const end = await read('cycleEnd', [watch]);
+    const now = BigInt((await client.getBlock()).timestamp);
+    $('line').textContent = now < end ? `Trading on credit, the cycle can be netted after ${hhmm(end)}.` : 'Ready to be netted on chain.';
+  }
+  wasClosed = cy.closed;
+}
+
+const loop = async () => {
+  try { await tick(); } catch (e) { $('line').textContent = 'Reconnecting to HSK Chain…'; }
+  setTimeout(loop, 2000);
+};
+loop();
+</script>
+</body>
+</html>

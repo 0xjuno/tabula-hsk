@@ -92,7 +92,7 @@ const write = (rel, body) => {
   mkdirSync(dirname(p), { recursive: true });
   writeFileSync(p, body);
 };
-for (const f of ['index.html', 'app.js', 'graph.js']) copyFileSync(join(here, f), (mkdirSync(join(out, 'dashboard'), { recursive: true }), join(out, 'dashboard', f)));
+for (const f of ['index.html', 'live.html', 'app.js', 'graph.js']) copyFileSync(join(here, f), (mkdirSync(join(out, 'dashboard'), { recursive: true }), join(out, 'dashboard', f)));
 write('dashboard/networks.json', JSON.stringify({ built: new Date().toISOString(), views }, null, 2) + '\n');
 write('agents/abi/TabulaLedger.json', readFileSync(join(root, 'agents', 'abi', 'TabulaLedger.json')));
 for (const files of results.values()) for (const f of files) write(`demo/results/${f}`, readFileSync(join(resDir, f)));
