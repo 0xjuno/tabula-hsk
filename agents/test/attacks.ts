@@ -96,7 +96,7 @@ results.push({ name: 'second order for a leg already paid is refused', ok: ans1.
 await expectBlocked('booking a leg with an order that was never paid', () => hsp.creditorAgent(keys.OWNER_B).confirmReceipt(legId, again), /not a payment of this leg/);
 await expectBlocked('booking a leg with terms of another leg', () => hsp.creditorAgent(keys.OWNER_B).confirmReceipt(legId, { ...first, legId: legId + 1n }), /not for leg/);
 
-// 3. an order made under another merchant's name, paid for this leg's amount to B's payout:
+// 8. an order made under another merchant's name, paid for this leg's amount to B's payout:
 //    B may not book it. Since 2026-12-04 HSP QA returns no merchant name from query_payment,
 //    so attribution falls back to get_order, which must show our merchant name.
 {

@@ -1,10 +1,11 @@
 # Threat model
 
-What a participant can lose, and what bounds it. On 2026-12-01 an independent review attacked
-the settlement path; the findings it confirmed are fixed and each one now has an attack in
-`agents/test/attacks.ts` that CI runs and expects to be stopped. The suite has 12 cases: 10
-attacks that must be stopped and 2 honest payments that must still go through (12 of 12 handled
-as intended).
+What a participant can lose, and what bounds it. On 2026-12-01 we attacked our own settlement
+path; every finding is fixed and each one now has an attack in `agents/test/attacks.ts` that CI
+runs and expects to be stopped. The suite has 13 cases: 11 attacks that must be stopped and 2
+honest payments that must still go through (13 of 13 handled as intended). CI runs it twice:
+against an HSP stand-in that answers as HSP QA did until 2026-12-03, and against one that, like
+HSP QA since 2026-12-04, returns no merchant name from `query_payment`.
 
 ## Bounded by design
 
@@ -39,8 +40,11 @@ as intended).
     received. The creditor's agent books only its own HSP order for that leg: HSP must report it
     paid by the leg's debtor to the creditor's payout address, and the transfer in that transaction
     must be on chain, after the order, for the full amount. A creditor can use a payment
-    transaction once, whatever chain id it names. This is a receipt from the payee, not a balance,
-    and we say so wherever we show it. Attack 2, `test_confirmPaid_*`.
+    transaction once, whatever chain id it names. The order must be under our merchant name: when
+    `query_payment` returns no merchant name (HSP QA since 2026-12-04), HSP's order record for the
+    same request id must show it, and any other merchant name is refused. This is a receipt from
+    the payee, not a balance, and we say so wherever we show it. Attacks 2 and 8,
+    `test_confirmPaid_*`.
 - **Paying a leg twice.** The paying agent refuses terms for a leg that is already funded and
   waiting in its deposit address, that it already paid and the creditor has not booked yet, or that
   has a payment in flight. Its payments are recorded in `agents/.state/` so a restart does not
