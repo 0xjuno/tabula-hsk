@@ -1,0 +1,70 @@
+{
+  "base_fee": "0.01",
+  "cart_mandate_id": "tabula-leg-0-f4339bbc",
+  "cartmandate": {
+    "contents": {
+      "cart_expiry": "2026-12-04T04:58:17.281Z",
+      "id": "tabula-leg-0-f4339bbc",
+      "merchant_name": "Tabula",
+      "payment_request": {
+        "details": {
+          "display_items": [
+            {
+              "amount": {
+                "currency": "USD",
+                "value": "0.6"
+              },
+              "label": "Tabula leg 0"
+            }
+          ],
+          "id": "tabula-leg-0-f4339bbc",
+          "total": {
+            "amount": {
+              "currency": "USD",
+              "value": "0.6"
+            },
+            "label": "Tabula net settlement"
+          }
+        },
+        "method_data": [
+          {
+            "data": {
+              "chain_id": 11155111,
+              "coin": "USDC",
+              "contract_address": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+              "network": "sepolia",
+              "pay_to": "0xafF8070D88951De626467773DCd4dE00833686AF",
+              "x402Version": 2
+            },
+            "supported_methods": "https://www.x402.org/"
+          }
+        ]
+      },
+      "user_cart_confirmation_required": false
+    },
+    "merchant_authorization": "eyJhbGciOiJFUzI1NksiLCJ0eXAiOiJKV1QifQ.eyJhdWQiOiJoZ2F0ZXBheSIsImNhcnRfaGFzaCI6IjE0Nzk5ODliNjVmY2ZmNzY5NTdmNGE4YmNmNTdlOTQ1NmJmOGI3YjQxOTllNDg1ZDRkMGU3NmFmMjIzMjRiOGIiLCJleHAiOjE3OTYzNTk5OTcsImlhdCI6MTc5NjM1OTM5NywiaXNzIjoiVGFidWxhIiwianRpIjoiNTBhYmI5MGUtZjQxOC00MjVmLWE1MzItZGY2YjlmMzBmYmVjIiwic3ViIjoiVGFidWxhIn0.N-3DCLk3-S2erglnqN3HqccMLdcIfuXREmHbKTIaeYj7XX4jlWmBqwleAgqbe6Q0MqHaYz4YEN3yeu6fShbMvg"
+  },
+  "gas_fee_configs": [
+    {
+      "gas_fee_advanced": false,
+      "network": "sepolia"
+    }
+  ],
+  "merchant_name": "Tabula",
+  "method_data": [
+    {
+      "chain_id": 11155111,
+      "coin": "USDC",
+      "contract_address": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      "network": "sepolia",
+      "pay_to": "0xafF8070D88951De626467773DCd4dE00833686AF",
+      "x402Version": 2
+    }
+  ],
+  "payment_amount": {
+    "currency": "USD",
+    "value": "0.6"
+  },
+  "payment_request_id": "tabula-leg-0-f4339bbc",
+  "status": "payment-required"
+}

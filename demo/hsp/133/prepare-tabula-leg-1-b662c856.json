@@ -1,0 +1,120 @@
+{
+  "cart_hash": "71afb8944d0921b3920880c4a3c7d1d38af6e6257839a7b4f550a81c24aa503b",
+  "eip712": {
+    "domain": {
+      "chainId": "0xaa36a7",
+      "name": "USDC",
+      "verifyingContract": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      "version": "2"
+    },
+    "message": {
+      "from": "0xe32CE6CD215EE02Dbe8Dd789Bd5796e4125a60c7",
+      "nonce": "0x36ddc5391d64dfe3a3f1374f810e5bc808ddd8882b2528ef8266846d48af253e",
+      "to": "0xafF8070D88951De626467773DCd4dE00833686AF",
+      "validAfter": "0",
+      "validBefore": "1796363963",
+      "value": "403189"
+    },
+    "primaryType": "TransferWithAuthorization",
+    "types": {
+      "EIP712Domain": [
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "version",
+          "type": "string"
+        },
+        {
+          "name": "chainId",
+          "type": "uint256"
+        },
+        {
+          "name": "verifyingContract",
+          "type": "address"
+        }
+      ],
+      "TransferWithAuthorization": [
+        {
+          "name": "from",
+          "type": "address"
+        },
+        {
+          "name": "to",
+          "type": "address"
+        },
+        {
+          "name": "value",
+          "type": "uint256"
+        },
+        {
+          "name": "validAfter",
+          "type": "uint256"
+        },
+        {
+          "name": "validBefore",
+          "type": "uint256"
+        },
+        {
+          "name": "nonce",
+          "type": "bytes32"
+        }
+      ]
+    }
+  },
+  "pay_to": "0xafF8070D88951De626467773DCd4dE00833686AF",
+  "payer": "0xe32CE6CD215EE02Dbe8Dd789Bd5796e4125a60c7",
+  "payment_details_id": "9c924458-cc9c-49ea-84f4-fd4c6bc9ecd9",
+  "payment_details_total": "0.403068",
+  "payment_mandate_contents": {
+    "merchant_agent": "HSP Agentic Payment",
+    "payment_details_id": "9c924458-cc9c-49ea-84f4-fd4c6bc9ecd9",
+    "payment_details_total": {
+      "amount": {
+        "currency": "USD",
+        "value": "0.403068"
+      },
+      "label": "Total"
+    },
+    "payment_mandate_id": "tabula-leg-1-b662c856",
+    "payment_response": {
+      "details": {
+        "payment_payload": "eyJhY2NlcHRlZCI6eyJhbW91bnQiOiI0MDMxODkiLCJhc3NldCI6IjB4MWM3RDRCMTk2Q2IwQzdCMDFkNzQzRmJjNjExNmE5MDIzNzlDNzIzOCIsImV4dHJhIjp7Im5hbWUiOiJVU0RDIiwicHJvdG9jb2wiOiJlaXAzMDA5IiwidmVyc2lvbiI6IjIifSwibWF4VGltZW91dFNlY29uZHMiOjM2MDAsIm5ldHdvcmsiOiJlaXAxNTU6MTExNTUxMTEiLCJwYXlUbyI6IjB4YWZGODA3MEQ4ODk1MURlNjI2NDY3NzczRENkNGRFMDA4MzM2ODZBRiIsInNjaGVtZSI6ImV4YWN0In0sInBheWxvYWQiOnsiYXV0aG9yaXphdGlvbiI6eyJmcm9tIjoiMHhlMzJDRTZDRDIxNUVFMDJEYmU4RGQ3ODlCZDU3OTZlNDEyNWE2MGM3Iiwibm9uY2UiOiIweDM2ZGRjNTM5MWQ2NGRmZTNhM2YxMzc0ZjgxMGU1YmM4MDhkZGQ4ODgyYjI1MjhlZjgyNjY4NDZkNDhhZjI1M2UiLCJ0byI6IjB4YWZGODA3MEQ4ODk1MURlNjI2NDY3NzczRENkNGRFMDA4MzM2ODZBRiIsInZhbGlkQWZ0ZXIiOiIwIiwidmFsaWRCZWZvcmUiOiIxNzk2MzYzOTYzIiwidmFsdWUiOiI0MDMxODkifSwic2lnbmF0dXJlIjoiIn0sIng0MDJWZXJzaW9uIjoyfQ=="
+      },
+      "method_name": "https://www.x402.org",
+      "request_id": "tabula-leg-1-b662c856"
+    },
+    "timestamp": "2026-12-04T04:59:23Z"
+  },
+  "payment_payload": {
+    "accepted": {
+      "amount": "403189",
+      "asset": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      "extra": {
+        "name": "USDC",
+        "protocol": "eip3009",
+        "version": "2"
+      },
+      "maxTimeoutSeconds": 3600,
+      "network": "eip155:11155111",
+      "payTo": "0xafF8070D88951De626467773DCd4dE00833686AF",
+      "scheme": "exact"
+    },
+    "payload": {
+      "authorization": {
+        "from": "0xe32CE6CD215EE02Dbe8Dd789Bd5796e4125a60c7",
+        "nonce": "0x36ddc5391d64dfe3a3f1374f810e5bc808ddd8882b2528ef8266846d48af253e",
+        "to": "0xafF8070D88951De626467773DCd4dE00833686AF",
+        "validAfter": "0",
+        "validBefore": "1796363963",
+        "value": "403189"
+      },
+      "signature": ""
+    },
+    "x402Version": 2
+  },
+  "payment_request_id": "tabula-leg-1-b662c856",
+  "quote_expires_at": "2026-12-04T05:04:23Z",
+  "token_total_raw": "403189"
+}

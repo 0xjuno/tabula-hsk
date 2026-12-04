@@ -1,0 +1,9 @@
+{
+  "data": {
+    "flow_id": "2538108d-452a-4a8d-b788-e12e76324dc0",
+    "metadata": {
+      "message": "payment processing, check status later or wait for webhook",
+      "status": "payment-submitted"
+    }
+  }
+}

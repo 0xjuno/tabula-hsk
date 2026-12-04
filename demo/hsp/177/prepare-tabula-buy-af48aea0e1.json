@@ -1,0 +1,120 @@
+{
+  "cart_hash": "257c52e81e03789d7d67fb2607d84785ed428ac2dc1d1b01ee6f0c67596be6f3",
+  "eip712": {
+    "domain": {
+      "chainId": "0xaa36a7",
+      "name": "USDC",
+      "verifyingContract": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      "version": "2"
+    },
+    "message": {
+      "from": "0xafF8070D88951De626467773DCd4dE00833686AF",
+      "nonce": "0xaabe0ada4386942b50223603b53bb11f2c76e584dec11763068b069a424c4511",
+      "to": "0xe32CE6CD215EE02Dbe8Dd789Bd5796e4125a60c7",
+      "validAfter": "0",
+      "validBefore": "1796365704",
+      "value": "2501206"
+    },
+    "primaryType": "TransferWithAuthorization",
+    "types": {
+      "EIP712Domain": [
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "version",
+          "type": "string"
+        },
+        {
+          "name": "chainId",
+          "type": "uint256"
+        },
+        {
+          "name": "verifyingContract",
+          "type": "address"
+        }
+      ],
+      "TransferWithAuthorization": [
+        {
+          "name": "from",
+          "type": "address"
+        },
+        {
+          "name": "to",
+          "type": "address"
+        },
+        {
+          "name": "value",
+          "type": "uint256"
+        },
+        {
+          "name": "validAfter",
+          "type": "uint256"
+        },
+        {
+          "name": "validBefore",
+          "type": "uint256"
+        },
+        {
+          "name": "nonce",
+          "type": "bytes32"
+        }
+      ]
+    }
+  },
+  "pay_to": "0xe32CE6CD215EE02Dbe8Dd789Bd5796e4125a60c7",
+  "payer": "0xafF8070D88951De626467773DCd4dE00833686AF",
+  "payment_details_id": "02c6527f-a99c-42b6-b827-c19e97b7920c",
+  "payment_details_total": "2.500455",
+  "payment_mandate_contents": {
+    "merchant_agent": "HSP Agentic Payment",
+    "payment_details_id": "02c6527f-a99c-42b6-b827-c19e97b7920c",
+    "payment_details_total": {
+      "amount": {
+        "currency": "USD",
+        "value": "2.500455"
+      },
+      "label": "Total"
+    },
+    "payment_mandate_id": "tabula-buy-af48aea0e1",
+    "payment_response": {
+      "details": {
+        "payment_payload": "eyJhY2NlcHRlZCI6eyJhbW91bnQiOiIyNTAxMjA2IiwiYXNzZXQiOiIweDFjN0Q0QjE5NkNiMEM3QjAxZDc0M0ZiYzYxMTZhOTAyMzc5QzcyMzgiLCJleHRyYSI6eyJuYW1lIjoiVVNEQyIsInByb3RvY29sIjoiZWlwMzAwOSIsInZlcnNpb24iOiIyIn0sIm1heFRpbWVvdXRTZWNvbmRzIjozNjAwLCJuZXR3b3JrIjoiZWlwMTU1OjExMTU1MTExIiwicGF5VG8iOiIweGUzMkNFNkNEMjE1RUUwMkRiZThEZDc4OUJkNTc5NmU0MTI1YTYwYzciLCJzY2hlbWUiOiJleGFjdCJ9LCJwYXlsb2FkIjp7ImF1dGhvcml6YXRpb24iOnsiZnJvbSI6IjB4YWZGODA3MEQ4ODk1MURlNjI2NDY3NzczRENkNGRFMDA4MzM2ODZBRiIsIm5vbmNlIjoiMHhhYWJlMGFkYTQzODY5NDJiNTAyMjM2MDNiNTNiYjExZjJjNzZlNTg0ZGVjMTE3NjMwNjhiMDY5YTQyNGM0NTExIiwidG8iOiIweGUzMkNFNkNEMjE1RUUwMkRiZThEZDc4OUJkNTc5NmU0MTI1YTYwYzciLCJ2YWxpZEFmdGVyIjoiMCIsInZhbGlkQmVmb3JlIjoiMTc5NjM2NTcwNCIsInZhbHVlIjoiMjUwMTIwNiJ9LCJzaWduYXR1cmUiOiIifSwieDQwMlZlcnNpb24iOjJ9"
+      },
+      "method_name": "https://www.x402.org",
+      "request_id": "tabula-buy-af48aea0e1"
+    },
+    "timestamp": "2026-12-04T05:28:24Z"
+  },
+  "payment_payload": {
+    "accepted": {
+      "amount": "2501206",
+      "asset": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      "extra": {
+        "name": "USDC",
+        "protocol": "eip3009",
+        "version": "2"
+      },
+      "maxTimeoutSeconds": 3600,
+      "network": "eip155:11155111",
+      "payTo": "0xe32CE6CD215EE02Dbe8Dd789Bd5796e4125a60c7",
+      "scheme": "exact"
+    },
+    "payload": {
+      "authorization": {
+        "from": "0xafF8070D88951De626467773DCd4dE00833686AF",
+        "nonce": "0xaabe0ada4386942b50223603b53bb11f2c76e584dec11763068b069a424c4511",
+        "to": "0xe32CE6CD215EE02Dbe8Dd789Bd5796e4125a60c7",
+        "validAfter": "0",
+        "validBefore": "1796365704",
+        "value": "2501206"
+      },
+      "signature": ""
+    },
+    "x402Version": 2
+  },
+  "payment_request_id": "tabula-buy-af48aea0e1",
+  "quote_expires_at": "2026-12-04T05:33:24Z",
+  "token_total_raw": "2501206"
+}

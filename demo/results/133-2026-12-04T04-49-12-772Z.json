@@ -1,0 +1,597 @@
+{
+  "chain": "HSK Chain Testnet",
+  "chainId": 133,
+  "ledger": "0x317ca3E7D05160F5e395A531ee8B20b3F18eB489",
+  "token": "0x8FE3cB719Ee4410E236Cd6b72ab1fCDC06eF53c6",
+  "kycSbt": "0x0d51DdAcCa8f0a449a7fDcf22dC1a90Cc6ED23C6",
+  "tokenIsMock": false,
+  "kycSbtIsMock": true,
+  "startedAt": "2026-12-04T04:49:12.772Z",
+  "runLabel": null,
+  "steps": [
+    {
+      "kind": "tx",
+      "label": "mock KYC SBT: Company A (KYC PREMIUM)",
+      "from": "DEPLOYER",
+      "fn": "setKyc",
+      "txHash": "0x5d3a80e88db8e78844186927c3b861490689f66c432838a2f6e08f38dce749b5",
+      "ok": true,
+      "gasUsed": "73003",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x5d3a80e88db8e78844186927c3b861490689f66c432838a2f6e08f38dce749b5"
+    },
+    {
+      "kind": "tx",
+      "label": "Company A (KYC PREMIUM) joins",
+      "from": "OWNER_A",
+      "fn": "join",
+      "txHash": "0xe67031d6deace5042db02d7e7699afd546760c4c53a271ebef0d59fa83fba8da",
+      "ok": true,
+      "gasUsed": "56428",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0xe67031d6deace5042db02d7e7699afd546760c4c53a271ebef0d59fa83fba8da"
+    },
+    {
+      "kind": "tx",
+      "label": "Company A (KYC PREMIUM) binds research-agent, cap $6.00 per cycle",
+      "from": "OWNER_A",
+      "fn": "authorizeAgent",
+      "txHash": "0xe385e20d41a5868990fc67f66023680c7bcdf33e64096ab881d43f8cff3c0064",
+      "ok": true,
+      "gasUsed": "103620",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0xe385e20d41a5868990fc67f66023680c7bcdf33e64096ab881d43f8cff3c0064"
+    },
+    {
+      "kind": "tx",
+      "label": "mock KYC SBT: Company B (KYC ADVANCED)",
+      "from": "DEPLOYER",
+      "fn": "setKyc",
+      "txHash": "0x4610f9550ce7c10c83449da1309e069fb98b40dd1e9c2921913c62a167d27c9a",
+      "ok": true,
+      "gasUsed": "73003",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x4610f9550ce7c10c83449da1309e069fb98b40dd1e9c2921913c62a167d27c9a"
+    },
+    {
+      "kind": "tx",
+      "label": "Company B (KYC ADVANCED) joins",
+      "from": "OWNER_B",
+      "fn": "join",
+      "txHash": "0x21be5a0d44dc8804ad1ae4fec68c6e54151d7216b3f642971b3c243098a0f0dc",
+      "ok": true,
+      "gasUsed": "56428",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x21be5a0d44dc8804ad1ae4fec68c6e54151d7216b3f642971b3c243098a0f0dc"
+    },
+    {
+      "kind": "tx",
+      "label": "Company B (KYC ADVANCED) binds translate-agent, cap $6.00 per cycle",
+      "from": "OWNER_B",
+      "fn": "authorizeAgent",
+      "txHash": "0x0c0f99970828d316b2796a521935a4142e10ac44fbf74119a75cd7ea2b67688f",
+      "ok": true,
+      "gasUsed": "103620",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x0c0f99970828d316b2796a521935a4142e10ac44fbf74119a75cd7ea2b67688f"
+    },
+    {
+      "kind": "tx",
+      "label": "mock KYC SBT: Company C (KYC BASIC)",
+      "from": "DEPLOYER",
+      "fn": "setKyc",
+      "txHash": "0xb44c27704e46441a7be48070f3eb3b1c11192af1ba43206199946071403797e6",
+      "ok": true,
+      "gasUsed": "72991",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0xb44c27704e46441a7be48070f3eb3b1c11192af1ba43206199946071403797e6"
+    },
+    {
+      "kind": "tx",
+      "label": "Company C (KYC BASIC) joins",
+      "from": "OWNER_C",
+      "fn": "join",
+      "txHash": "0xc2299489d750dbfcadba7c3487c1ebb4b4100917acda04c34773a7cfec225dfc",
+      "ok": true,
+      "gasUsed": "56428",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0xc2299489d750dbfcadba7c3487c1ebb4b4100917acda04c34773a7cfec225dfc"
+    },
+    {
+      "kind": "tx",
+      "label": "Company C (KYC BASIC) binds compute-agent, cap $6.00 per cycle",
+      "from": "OWNER_C",
+      "fn": "authorizeAgent",
+      "txHash": "0xffb9e651af2334300f87e3976a4f93cca8de1c83bcaf326b4bcad5e278fb3c97",
+      "ok": true,
+      "gasUsed": "103620",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0xffb9e651af2334300f87e3976a4f93cca8de1c83bcaf326b4bcad5e278fb3c97"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "research-agent",
+      "seller": "translate-agent",
+      "service": "translate",
+      "units": 12,
+      "amount": "1200000",
+      "ok": true,
+      "txHash": "0x9754d164f015708f4d7d233f1118368ab9ce77a7c8c77d64250d8ff80e0fbc01",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x9754d164f015708f4d7d233f1118368ab9ce77a7c8c77d64250d8ff80e0fbc01"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "translate-agent",
+      "seller": "compute-agent",
+      "service": "gpu-minutes",
+      "units": 13,
+      "amount": "1300000",
+      "ok": true,
+      "txHash": "0xe97dd4f8718b8552b1a197d0d15585a5ad58eb7c40a3bfd2031111fab8e4c3cf",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0xe97dd4f8718b8552b1a197d0d15585a5ad58eb7c40a3bfd2031111fab8e4c3cf"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "compute-agent",
+      "seller": "research-agent",
+      "service": "market-brief",
+      "units": 8,
+      "amount": "800000",
+      "ok": true,
+      "txHash": "0xbc86ee52a41fcfccf87467beb5b67a90cd7a3631366eaa7f30bfc2cc29c1cf1d",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0xbc86ee52a41fcfccf87467beb5b67a90cd7a3631366eaa7f30bfc2cc29c1cf1d"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "research-agent",
+      "seller": "compute-agent",
+      "service": "gpu-minutes",
+      "units": 9,
+      "amount": "900000",
+      "ok": true,
+      "txHash": "0x232393cf1fc658c8eddba26938ab61dc38b0fd76a7edb5701f71e6fe5aecea19",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x232393cf1fc658c8eddba26938ab61dc38b0fd76a7edb5701f71e6fe5aecea19"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "translate-agent",
+      "seller": "research-agent",
+      "service": "market-brief",
+      "units": 7,
+      "amount": "700000",
+      "ok": true,
+      "txHash": "0x68af3751e2e428c569afb29b3d51eb3ebfb7e5377cfc880588ac1eed033f625f",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x68af3751e2e428c569afb29b3d51eb3ebfb7e5377cfc880588ac1eed033f625f"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "compute-agent",
+      "seller": "translate-agent",
+      "service": "translate",
+      "units": 6,
+      "amount": "600000",
+      "ok": true,
+      "txHash": "0xde4dc7cbf5b6d39dfd66062652626243726663ddc15d9522927d5731366c1fef",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0xde4dc7cbf5b6d39dfd66062652626243726663ddc15d9522927d5731366c1fef"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "research-agent",
+      "seller": "translate-agent",
+      "service": "translate",
+      "units": 5,
+      "amount": "500000",
+      "ok": true,
+      "txHash": "0xcd47485f87c6e10b55756ff907adc070cd35fca7d7fa22fe084e007b8817537b",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0xcd47485f87c6e10b55756ff907adc070cd35fca7d7fa22fe084e007b8817537b"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "translate-agent",
+      "seller": "compute-agent",
+      "service": "gpu-minutes",
+      "units": 4,
+      "amount": "400000",
+      "ok": true,
+      "txHash": "0x24f158bee65659887746bea0893fa3cc4e78432be624cdc0b03f0ee818e01b00",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x24f158bee65659887746bea0893fa3cc4e78432be624cdc0b03f0ee818e01b00"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "compute-agent",
+      "seller": "research-agent",
+      "service": "market-brief",
+      "units": 4,
+      "amount": "400000",
+      "ok": true,
+      "txHash": "0x2de448b91f3fb6024b040d43dd77b1c45d9e74809460941758149268d764ca66",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x2de448b91f3fb6024b040d43dd77b1c45d9e74809460941758149268d764ca66"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "research-agent",
+      "seller": "compute-agent",
+      "service": "gpu-minutes",
+      "units": 11,
+      "amount": "1100000",
+      "ok": true,
+      "txHash": "0x1cf8b608d60875603f36193f2873a9798a8d4ba6ada2d498717db1ed3aa3863a",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x1cf8b608d60875603f36193f2873a9798a8d4ba6ada2d498717db1ed3aa3863a"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "translate-agent",
+      "seller": "research-agent",
+      "service": "market-brief",
+      "units": 12,
+      "amount": "1200000",
+      "ok": true,
+      "txHash": "0x0ae251f4f5242ffc555e3ef7ff20e4f7fba89574cb7e59ec5fc1c5c1d44088b3",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x0ae251f4f5242ffc555e3ef7ff20e4f7fba89574cb7e59ec5fc1c5c1d44088b3"
+    },
+    {
+      "kind": "charge",
+      "note": "",
+      "buyer": "compute-agent",
+      "seller": "translate-agent",
+      "service": "translate",
+      "units": 9,
+      "amount": "900000",
+      "ok": true,
+      "txHash": "0x1f5e7e77dc2bb206fcce17b3608fdcf0b48fbfbe6b4de3ab33b7648911ef49ad",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x1f5e7e77dc2bb206fcce17b3608fdcf0b48fbfbe6b4de3ab33b7648911ef49ad"
+    },
+    {
+      "kind": "rejected",
+      "note": "over limit: Company C is KYC BASIC",
+      "buyer": "compute-agent",
+      "seller": "translate-agent",
+      "service": "translate",
+      "units": 25,
+      "amount": "2500000",
+      "ok": false,
+      "error": "CreditLimitExceeded(0xafF8070D88951De626467773DCd4dE00833686AF, 1500000, 1000000)",
+      "txHash": "0x22980752dffc1bd40c37a7a913df8713266e5ad02e493ce7b1458e799ac24d45",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x22980752dffc1bd40c37a7a913df8713266e5ad02e493ce7b1458e799ac24d45"
+    },
+    {
+      "kind": "tx",
+      "label": "compute-agent burns the nonce of its refused Tab",
+      "from": "AGENT_C",
+      "fn": "burnNonce",
+      "txHash": "0x0a391a3523032b2686da38fe800f6b9a8fef759d997875493fa75020fa2b2904",
+      "ok": true,
+      "gasUsed": "45892",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x0a391a3523032b2686da38fe800f6b9a8fef759d997875493fa75020fa2b2904"
+    },
+    {
+      "kind": "paid-now",
+      "buyer": "compute-agent",
+      "seller": "translate-agent",
+      "amount": "2500000",
+      "rail": "hsp",
+      "status": "payment-safe",
+      "hspRequestId": "tabula-buy-e3f172dcbf",
+      "hspFlowId": "ea1e7f65-31b4-43ce-897d-548d1a166407",
+      "txHash": "0x45e70c7e27f38769f56743eacbb0b5c460d7e7a4eb2fbdcc8a3350ce9b32a420",
+      "seconds": 190.8,
+      "timeline": {
+        "payment-submitted": 12,
+        "payment-included": 40.6,
+        "payment-safe": 190.8
+      },
+      "attributionVerified": false,
+      "delivered": true,
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x45e70c7e27f38769f56743eacbb0b5c460d7e7a4eb2fbdcc8a3350ce9b32a420"
+    },
+    {
+      "kind": "tx",
+      "label": "keeper closes cycle 1",
+      "from": "DEPLOYER",
+      "fn": "closeCycle",
+      "txHash": "0x878447e35444482443353b4559031fd63be27902c78cff02a5cc0514323e6266",
+      "ok": true,
+      "gasUsed": "358969",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x878447e35444482443353b4559031fd63be27902c78cff02a5cc0514323e6266"
+    },
+    {
+      "kind": "refused-terms",
+      "legId": "0",
+      "tamper": "pay_to is Company C's agent wallet",
+      "requestId": "tabula-leg-0-9e48f14c",
+      "flowId": "5594b602-2bed-4a34-bf77-ba6bc43ebcf8",
+      "reason": "terms do not match ledger leg 0: pay_to 0xDB0690031fbCDbcC89401CB2eDECbb96273642EF is not the creditor's payout address 0xafF8070D88951De626467773DCd4dE00833686AF",
+      "via": "a2a message/send"
+    },
+    {
+      "kind": "refused-terms",
+      "legId": "0",
+      "tamper": "amount is doubled",
+      "requestId": "tabula-leg-0-6e2f03b7",
+      "flowId": "45cf904e-fc19-47e2-b7be-ca983e0eb511",
+      "reason": "terms do not match ledger leg 0: amount 1.2 USD, ledger leg 0 is 0.6",
+      "via": "a2a message/send"
+    },
+    {
+      "kind": "leg",
+      "legId": "0",
+      "debtor": "Company A (KYC PREMIUM)",
+      "creditor": "Company C (KYC BASIC)",
+      "amount": "600000",
+      "due": "1796360730",
+      "settlementAddress": "0x263C7cf96dA4Ab3e7F51D3005DA34e9d0Bc63d39"
+    },
+    {
+      "kind": "payment",
+      "legId": "0",
+      "rail": "hsp",
+      "payer": "Company A (KYC PREMIUM)",
+      "payTo": "0xafF8070D88951De626467773DCd4dE00833686AF",
+      "amount": "602830",
+      "status": "payment-safe",
+      "reference": "tabula-leg-0-aef0258e",
+      "txHash": "0xbdd0540c9aabc3b7ea38c31c201af317919673ba52dd1fd66180342e53576f9c",
+      "hspRequestId": "tabula-leg-0-aef0258e",
+      "hspFlowId": "f49ed95f-c0a4-4fea-848e-bdc5320b23a8",
+      "attributionVerified": false,
+      "seconds": 207.2,
+      "timeline": {
+        "payment-submitted": 3.4,
+        "payment-included": 21.2,
+        "payment-safe": 207.2
+      },
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0xbdd0540c9aabc3b7ea38c31c201af317919673ba52dd1fd66180342e53576f9c"
+    },
+    {
+      "kind": "tx",
+      "label": "Company C confirms leg 0 paid (HSP tabula-leg-0-aef0258e, chain 11155111 tx 0xbdd0540c9aabc3b7ea38c31c201af317919673ba52dd1fd66180342e53576f9c)",
+      "from": "OWNER_C",
+      "fn": "confirmPaid",
+      "txHash": "0xf1a93f7266230b47ccbf2dbff8fa75b336b298e48c6471e606e6e00e7d79d8f0",
+      "ok": true,
+      "gasUsed": "80119",
+      "paymentChainId": 11155111,
+      "paymentTx": "0xbdd0540c9aabc3b7ea38c31c201af317919673ba52dd1fd66180342e53576f9c",
+      "paymentExplorer": "https://sepolia.etherscan.io/tx/0xbdd0540c9aabc3b7ea38c31c201af317919673ba52dd1fd66180342e53576f9c",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0xf1a93f7266230b47ccbf2dbff8fa75b336b298e48c6471e606e6e00e7d79d8f0"
+    },
+    {
+      "kind": "leg",
+      "legId": "1",
+      "debtor": "Company B (KYC ADVANCED)",
+      "creditor": "Company C (KYC BASIC)",
+      "amount": "400000",
+      "due": "1796360730",
+      "settlementAddress": "0xa6D276CeAE80e261EdB04e85553799D148637df3"
+    },
+    {
+      "kind": "payment",
+      "legId": "1",
+      "rail": "hsp",
+      "payer": "Company B (KYC ADVANCED)",
+      "payTo": "0xafF8070D88951De626467773DCd4dE00833686AF",
+      "amount": "403189",
+      "status": "payment-safe",
+      "reference": "tabula-leg-1-b662c856",
+      "txHash": "0x265b0c07c12b268b75bc3da6df63b44cf62067099edfd29f73efa82435d4a1a5",
+      "hspRequestId": "tabula-leg-1-b662c856",
+      "hspFlowId": "ca09307a-dcf8-4a46-ac00-5d96e74bcb2b",
+      "attributionVerified": false,
+      "seconds": 185.8,
+      "timeline": {
+        "payment-submitted": 3.4,
+        "payment-included": 43.9,
+        "payment-safe": 185.7
+      },
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x265b0c07c12b268b75bc3da6df63b44cf62067099edfd29f73efa82435d4a1a5"
+    },
+    {
+      "kind": "tx",
+      "label": "Company C confirms leg 1 paid (HSP tabula-leg-1-b662c856, chain 11155111 tx 0x265b0c07c12b268b75bc3da6df63b44cf62067099edfd29f73efa82435d4a1a5)",
+      "from": "OWNER_C",
+      "fn": "confirmPaid",
+      "txHash": "0x4df5aa2e7b8b2158f27be70505e2ac1228767f23bd9fcabf1eb9f014617c013d",
+      "ok": true,
+      "gasUsed": "80131",
+      "paymentChainId": 11155111,
+      "paymentTx": "0x265b0c07c12b268b75bc3da6df63b44cf62067099edfd29f73efa82435d4a1a5",
+      "paymentExplorer": "https://sepolia.etherscan.io/tx/0x265b0c07c12b268b75bc3da6df63b44cf62067099edfd29f73efa82435d4a1a5",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x4df5aa2e7b8b2158f27be70505e2ac1228767f23bd9fcabf1eb9f014617c013d"
+    },
+    {
+      "kind": "charge",
+      "note": "Company C buys on credit",
+      "buyer": "compute-agent",
+      "seller": "research-agent",
+      "service": "market-brief",
+      "units": 8,
+      "amount": "800000",
+      "ok": true,
+      "txHash": "0x21bd9ce7648d7afe2332bfad50f4cb98467b5ed721827037ec92baa97cf12a41",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x21bd9ce7648d7afe2332bfad50f4cb98467b5ed721827037ec92baa97cf12a41"
+    },
+    {
+      "kind": "tx",
+      "label": "keeper closes cycle 7",
+      "from": "DEPLOYER",
+      "fn": "closeCycle",
+      "txHash": "0xfb7748c4f51e7348b5cac2d6bc03cd631ca05041cb138914586647f5a1fbe690",
+      "ok": true,
+      "gasUsed": "197006",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0xfb7748c4f51e7348b5cac2d6bc03cd631ca05041cb138914586647f5a1fbe690"
+    },
+    {
+      "kind": "leg",
+      "legId": "2",
+      "debtor": "Company C (KYC BASIC)",
+      "creditor": "Company A (KYC PREMIUM)",
+      "amount": "800000",
+      "due": "1796361296",
+      "settlementAddress": "0x873fff5909c42515adCcA844CAB587b402E9C78f"
+    },
+    {
+      "kind": "tx",
+      "label": "keeper flags leg 2 overdue",
+      "from": "DEPLOYER",
+      "fn": "flagOverdue",
+      "txHash": "0x262c68aa562b24bd0445090b14ce1a3f8cdd5b90addec5c8cce80c1bf5a4cd7c",
+      "ok": true,
+      "gasUsed": "63199",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x262c68aa562b24bd0445090b14ce1a3f8cdd5b90addec5c8cce80c1bf5a4cd7c"
+    },
+    {
+      "kind": "rejected",
+      "note": "frozen company: next purchase",
+      "buyer": "compute-agent",
+      "seller": "translate-agent",
+      "service": "translate",
+      "units": 1,
+      "amount": "100000",
+      "ok": false,
+      "error": "MemberIsFrozen(0xafF8070D88951De626467773DCd4dE00833686AF)",
+      "txHash": "0x3dad0603ce3143fb0ab094acf4ab84f8d28dc4e32d35b3781758573d2511a7ec",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x3dad0603ce3143fb0ab094acf4ab84f8d28dc4e32d35b3781758573d2511a7ec"
+    },
+    {
+      "kind": "payment",
+      "legId": "2",
+      "rail": "hsp",
+      "payer": "Company C",
+      "amount": "804340",
+      "status": "payment-safe",
+      "reference": "tabula-leg-2-eba335b8",
+      "txHash": "0x59645356ec3d1409bef0aa75e0aec891ff23100a170e3d009ac3e34d8f70070b",
+      "hspRequestId": "tabula-leg-2-eba335b8",
+      "seconds": 182,
+      "late": true,
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x59645356ec3d1409bef0aa75e0aec891ff23100a170e3d009ac3e34d8f70070b"
+    },
+    {
+      "kind": "tx",
+      "label": "Company A confirms leg 2 paid (HSP tabula-leg-2-eba335b8, chain 11155111 tx 0x59645356ec3d1409bef0aa75e0aec891ff23100a170e3d009ac3e34d8f70070b)",
+      "from": "OWNER_A",
+      "fn": "confirmPaid",
+      "txHash": "0x65e0696021df075ad1d9b2b5bcb219bc4b08b3606901088ca76ad2291a4a22d7",
+      "ok": true,
+      "gasUsed": "85157",
+      "paymentChainId": 11155111,
+      "paymentTx": "0x59645356ec3d1409bef0aa75e0aec891ff23100a170e3d009ac3e34d8f70070b",
+      "paymentExplorer": "https://sepolia.etherscan.io/tx/0x59645356ec3d1409bef0aa75e0aec891ff23100a170e3d009ac3e34d8f70070b",
+      "explorer": "https://testnet-explorer.hskchain.net/tx/0x65e0696021df075ad1d9b2b5bcb219bc4b08b3606901088ca76ad2291a4a22d7"
+    }
+  ],
+  "hsp": {
+    "server": "mcp-qa.hashkeymerchant.com",
+    "merchantName": "Tabula",
+    "mode": "receipt",
+    "paymentChainId": 11155111,
+    "token": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+    "network": "sepolia",
+    "toolsCalled": [
+      "get_chain_config",
+      "create_order",
+      "get_order",
+      "estimate_fee",
+      "prepare_payment",
+      "finalize_payment",
+      "submit_payment",
+      "query_payment"
+    ]
+  },
+  "summary": {
+    "trades": 12,
+    "grossVolume": "10000000",
+    "payments": 2,
+    "netMoved": "1000000",
+    "prefundWithoutCredit": "10000000",
+    "prefundWithTabula": "0",
+    "agentWalletsHeld": [
+      "0",
+      "0",
+      "0"
+    ],
+    "treasuryChange": [
+      {
+        "company": "Company A (KYC PREMIUM)",
+        "change": "-602830"
+      },
+      {
+        "company": "Company B (KYC ADVANCED)",
+        "change": "-806343"
+      },
+      {
+        "company": "Company C (KYC BASIC)",
+        "change": "1409173"
+      }
+    ]
+  },
+  "overdue": {
+    "legId": "2",
+    "frozenAfterFlag": true,
+    "frozenAfterPay": false,
+    "limitAfter": "375000"
+  },
+  "checks": [
+    {
+      "name": "twelve purchases accepted on credit",
+      "ok": true,
+      "detail": "12"
+    },
+    {
+      "name": "over-limit purchase rejected on chain",
+      "ok": true,
+      "detail": "CreditLimitExceeded(0xafF8070D88951De626467773DCd4dE00833686AF, 1500000, 1000000)"
+    },
+    {
+      "name": "over-limit purchase paid now through HSP and delivered",
+      "ok": true,
+      "detail": "tabula-buy-e3f172dcbf"
+    },
+    {
+      "name": "tampered HSP terms refused before signing",
+      "ok": true,
+      "detail": "2/2, box 8598180 -> 8598180"
+    },
+    {
+      "name": "cycle nets to two payments",
+      "ok": true,
+      "detail": "12 -> 2"
+    },
+    {
+      "name": "both legs verified settled on chain",
+      "ok": true,
+      "detail": "[true,true]"
+    },
+    {
+      "name": "agent wallets never held money",
+      "ok": true,
+      "detail": "0,0,0"
+    },
+    {
+      "name": "all eight HSP tools called",
+      "ok": true,
+      "detail": "get_chain_config,create_order,get_order,estimate_fee,prepare_payment,finalize_payment,submit_payment,query_payment"
+    },
+    {
+      "name": "overdue company frozen",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "frozen company purchase rejected on chain",
+      "ok": true,
+      "detail": "MemberIsFrozen(0xafF8070D88951De626467773DCd4dE00833686AF)"
+    },
+    {
+      "name": "late payment unfreezes with a smaller line",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "finishedAt": "2026-12-04T05:18:34.260Z",
+  "links": {
+    "ledger": "https://testnet-explorer.hskchain.net/address/0x317ca3E7D05160F5e395A531ee8B20b3F18eB489"
+  }
+}

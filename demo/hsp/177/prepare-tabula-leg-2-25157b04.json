@@ -1,0 +1,120 @@
+{
+  "cart_hash": "d30337ee4c5ccaa93e9965fad6f70859c197e1e8cfa9cbd33946ba843addd5a8",
+  "eip712": {
+    "domain": {
+      "chainId": "0xaa36a7",
+      "name": "USDC",
+      "verifyingContract": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      "version": "2"
+    },
+    "message": {
+      "from": "0xafF8070D88951De626467773DCd4dE00833686AF",
+      "nonce": "0x84abb629cf8a700ee96fb11f832b95f52a4c3373e6a53b1252e22dc7ad880b5a",
+      "to": "0x090138D9643FC9D46F2f8F787D344D16de44f2A4",
+      "validAfter": "0",
+      "validBefore": "1796364783",
+      "value": "804657"
+    },
+    "primaryType": "TransferWithAuthorization",
+    "types": {
+      "EIP712Domain": [
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "version",
+          "type": "string"
+        },
+        {
+          "name": "chainId",
+          "type": "uint256"
+        },
+        {
+          "name": "verifyingContract",
+          "type": "address"
+        }
+      ],
+      "TransferWithAuthorization": [
+        {
+          "name": "from",
+          "type": "address"
+        },
+        {
+          "name": "to",
+          "type": "address"
+        },
+        {
+          "name": "value",
+          "type": "uint256"
+        },
+        {
+          "name": "validAfter",
+          "type": "uint256"
+        },
+        {
+          "name": "validBefore",
+          "type": "uint256"
+        },
+        {
+          "name": "nonce",
+          "type": "bytes32"
+        }
+      ]
+    }
+  },
+  "pay_to": "0x090138D9643FC9D46F2f8F787D344D16de44f2A4",
+  "payer": "0xafF8070D88951De626467773DCd4dE00833686AF",
+  "payment_details_id": "ceba1256-96a6-47b1-9dc0-f5494f47b2bf",
+  "payment_details_total": "0.804415",
+  "payment_mandate_contents": {
+    "merchant_agent": "HSP Agentic Payment",
+    "payment_details_id": "ceba1256-96a6-47b1-9dc0-f5494f47b2bf",
+    "payment_details_total": {
+      "amount": {
+        "currency": "USD",
+        "value": "0.804415"
+      },
+      "label": "Total"
+    },
+    "payment_mandate_id": "tabula-leg-2-25157b04",
+    "payment_response": {
+      "details": {
+        "payment_payload": "eyJhY2NlcHRlZCI6eyJhbW91bnQiOiI4MDQ2NTciLCJhc3NldCI6IjB4MWM3RDRCMTk2Q2IwQzdCMDFkNzQzRmJjNjExNmE5MDIzNzlDNzIzOCIsImV4dHJhIjp7Im5hbWUiOiJVU0RDIiwicHJvdG9jb2wiOiJlaXAzMDA5IiwidmVyc2lvbiI6IjIifSwibWF4VGltZW91dFNlY29uZHMiOjM2MDAsIm5ldHdvcmsiOiJlaXAxNTU6MTExNTUxMTEiLCJwYXlUbyI6IjB4MDkwMTM4RDk2NDNGQzlENDZGMmY4Rjc4N0QzNDREMTZkZTQ0ZjJBNCIsInNjaGVtZSI6ImV4YWN0In0sInBheWxvYWQiOnsiYXV0aG9yaXphdGlvbiI6eyJmcm9tIjoiMHhhZkY4MDcwRDg4OTUxRGU2MjY0Njc3NzNEQ2Q0ZEUwMDgzMzY4NkFGIiwibm9uY2UiOiIweDg0YWJiNjI5Y2Y4YTcwMGVlOTZmYjExZjgzMmI5NWY1MmE0YzMzNzNlNmE1M2IxMjUyZTIyZGM3YWQ4ODBiNWEiLCJ0byI6IjB4MDkwMTM4RDk2NDNGQzlENDZGMmY4Rjc4N0QzNDREMTZkZTQ0ZjJBNCIsInZhbGlkQWZ0ZXIiOiIwIiwidmFsaWRCZWZvcmUiOiIxNzk2MzY0NzgzIiwidmFsdWUiOiI4MDQ2NTcifSwic2lnbmF0dXJlIjoiIn0sIng0MDJWZXJzaW9uIjoyfQ=="
+      },
+      "method_name": "https://www.x402.org",
+      "request_id": "tabula-leg-2-25157b04"
+    },
+    "timestamp": "2026-12-04T05:13:03Z"
+  },
+  "payment_payload": {
+    "accepted": {
+      "amount": "804657",
+      "asset": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+      "extra": {
+        "name": "USDC",
+        "protocol": "eip3009",
+        "version": "2"
+      },
+      "maxTimeoutSeconds": 3600,
+      "network": "eip155:11155111",
+      "payTo": "0x090138D9643FC9D46F2f8F787D344D16de44f2A4",
+      "scheme": "exact"
+    },
+    "payload": {
+      "authorization": {
+        "from": "0xafF8070D88951De626467773DCd4dE00833686AF",
+        "nonce": "0x84abb629cf8a700ee96fb11f832b95f52a4c3373e6a53b1252e22dc7ad880b5a",
+        "to": "0x090138D9643FC9D46F2f8F787D344D16de44f2A4",
+        "validAfter": "0",
+        "validBefore": "1796364783",
+        "value": "804657"
+      },
+      "signature": ""
+    },
+    "x402Version": 2
+  },
+  "payment_request_id": "tabula-leg-2-25157b04",
+  "quote_expires_at": "2026-12-04T05:18:03Z",
+  "token_total_raw": "804657"
+}
