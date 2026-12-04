@@ -252,8 +252,12 @@ async function refresh(full = false) {
   // state replaces the purchases state); otherwise the closed cycle with the most purchases.
   if (cycleSel != null && cycles.includes(cycleSel)) data.cycle = cycleSel;
   else {
-    const live = cycles.length && !isClosed(cycles[0]) ? cycles[0] : null; // trading, or ended and waiting to be closed
-    const best = cycles.filter(isClosed).sort((a, b) => count(b) - count(a))[0];
+    // trading, or ended and waiting to be closed; one left unclosed for more than five cycles is
+    // not followed, so a first visit lands on a settled cycle instead of an empty one
+    const open = cycles.length && !isClosed(cycles[0]) ? cycles[0] : null;
+    const live = open != null && !(current != null && current - open > 5n) ? open : null;
+    // the closed cycle with the most purchases; on a tie the first one (the full run, not a repeat)
+    const best = cycles.filter(isClosed).sort((a, b) => count(b) - count(a) || (a < b ? -1 : a > b ? 1 : 0))[0];
     data.cycle = live ?? (prev != null && cycles.includes(prev) ? prev : null) ?? best ?? cycles[0] ?? current ?? 0n;
   }
   const [cyc, common] = await Promise.all([loadCycle(data.cycle), loadCommon()]);
@@ -411,7 +415,8 @@ function render() {
   const viaOffline = legs.length > 0 && legs.every((l) => isOffline(l.rail));
   const viaReceipt = legs.length > 0 && legs.every((l) => l.conf);
   const elsewhere = legs.find((l) => l.payTx && Number(l.payChain) !== Number(view.chainId));
-  const paidOn = elsewhere ? `, paid on ${CHAINS[Number(elsewhere.payChain)] ?? 'chain ' + elsewhere.payChain}` : '';
+  const testNet = elsewhere && [11155111, 84532, 421614, 97, 133].includes(Number(elsewhere.payChain));
+  const paidOn = elsewhere ? `, paid${testNet ? ' in test USDC' : ''} on ${CHAINS[Number(elsewhere.payChain)] ?? 'chain ' + elsewhere.payChain}` : '';
   const railWord = viaHsp
     ? (standIn(hspRun) ? 'through the HSP stand-in' : 'through HSP') + paidOn
     : viaReceipt

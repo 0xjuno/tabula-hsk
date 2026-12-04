@@ -8,19 +8,29 @@ front, and agent wallets hold $0.
 
 ## For judges
 
-- On HSK mainnet since 2026-12-04 (after demo selection): ledger [0x2964…f48E](https://hsk.blockscout.com/address/0x29640e1d2eA14D1B6540be588135E33F7E67f48E),
-  source verified (Sourcify match, shown on Blockscout). One full cycle ran there with real HSP
-  QA payments, 11 of 11 self-checks: 12 purchases netted into 2 payments
-  ([netting transaction](https://hsk.blockscout.com/tx/0x842333627abe7ec289af065465e4728fff06f382da9830d99ceae29ea4de18c9),
-  [every step](#on-hsk-mainnet)). The dashboard opens on this ledger.
-- The 3-minute demo video is on [YouTube](https://youtu.be/wCj-GhnZrlg)
-  (also [here](https://cdn.jsdelivr.net/gh/0xjuno/tabula-hsk@4428059/media/tabula-demo.mp4) as a file),
-  and the live dashboard, which reads the ledger and the explorers with no backend, is at
-  <https://0xjuno.github.io/tabula-hsk/>.
-- [Live on HSK Chain testnet, paid through HSP](#live-on-hsk-chain-testnet-paid-through-hsp)
-  links each HSP order id to its Sepolia transfer and to the ledger transaction that booked it.
-- `npm install`, then `npm run demo` (Node 22.18+ and Foundry) runs the whole cycle locally
-  against an HSP stand-in in about a minute.
+- On HSK mainnet, 12 purchases between three companies' agents netted into 2 payments (83% fewer
+  payments), and the agents' wallets held $0. Ledger [0x2964…f48E](https://hsk.blockscout.com/address/0x29640e1d2eA14D1B6540be588135E33F7E67f48E), cycle 6,
+  [closed on chain](https://hsk.blockscout.com/tx/0x842333627abe7ec289af065465e4728fff06f382da9830d99ceae29ea4de18c9) on 2026-12-04 at 13:53 KST; 11 of 11
+  self-checks. Three more mainnet cycles ran the same day, so 13 HSP payments are booked on the
+  mainnet ledger. [Every step](#on-hsk-mainnet).
+- Live dashboard, reading the chain and the explorers with no backend:
+  <https://0xjuno.github.io/tabula-hsk/> (opens on the mainnet ledger). The 3-minute demo video is
+  on [YouTube](https://youtu.be/wCj-GhnZrlg)
+  (also [here](https://cdn.jsdelivr.net/gh/0xjuno/tabula-hsk@4428059/media/tabula-demo.mp4) as a file).
+- Try to break it: CI runs 13 attack cases on every push (11 attacks that must be stopped, 2 honest
+  payments that must go through) and 35 contract tests, one of them 10,000 random ledgers (2 to 12
+  companies, two cycles each) checked against an outside model. `npm install`, then `npm run demo` (Node 22.18+ and Foundry)
+  runs the whole cycle locally against an HSP stand-in in about a minute.
+- What is test-only, all in one place:
+  - Payments go through HSP's QA server, which pays on test networks, so the money moves in
+    Sepolia test USDC and each creditor books its payment on the mainnet ledger with `confirmPaid`.
+    The organizers' Q&A accepts this setup.
+  - HSK docs publish no mainnet KYC SBT address, so the ledger reads a stand-in with the official
+    read interface. Switching is a new deployment with the official address.
+  - Prices and limits are at 1/100 scale, because we hold tens of test dollars.
+  - Source verification is a Sourcify match, shown on Blockscout as partially verified: the build
+    sets `bytecode_hash = "none"`, so the bytecode carries no metadata hash to compare. Sources and
+    compiled bytecode match.
 
 Agents buy services from each other on that credit. Every purchase is a signed tab recorded on
 the ledger; no money moves. At the end of each cycle the ledger nets all positions and leaves
@@ -28,9 +38,9 @@ only the few payments that must happen, which the companies settle through HSP. 
 will not extend credit, the same sale is paid on the spot through HSP instead. Limits, due
 times and the overdue freeze are enforced by the contract.
 
-Status: work in progress for the HSK Chain Horizon Hackathon Seoul (track: Agent Payments
-and A2A Settlement). Built from scratch during the hackathon; the first commit is dated
-2026-11-27. No code from earlier projects is included.
+Made for the HSK Chain Horizon Hackathon Seoul (track: Agent Payments and A2A Settlement), from
+scratch during the hackathon; the first commit is dated 2026-11-27. No code from earlier projects
+is included.
 
 ## Checking it in more detail
 
@@ -196,6 +206,14 @@ limits are at 1/100 scale.
 12 purchases ($10.00) settled with 2 payments ($1.00). Agent wallets held $0 throughout.
 HSP: mcp-qa.hashkeymerchant.com, merchant name Tabula, tools called: get_chain_config, create_order, get_order, estimate_fee, prepare_payment, finalize_payment, submit_payment, query_payment.
 Self-checks: 11/11 passed.
+
+After the late payment Company C's line is $0.375 (the dashboard shows $0.38): the $1.00 BASIC
+base, cut 25% for the late leg and halved for the overdue flag.
+
+Three more cycles ran on the same ledger that day without the overdue scene (results files
+`demo/results/177-2026-12-04T05-26-12-950Z.json`, `05-38-03-320Z`, `05-49-44-340Z`): 8 of 8
+self-checks each, 3 HSP payments each (one paid now, two settlement legs), all payment-safe in
+163 to 219 seconds. With the full run, 13 HSP payments are booked on the mainnet ledger.
 
 ## Live on HSK Chain testnet, paid through HSP
 

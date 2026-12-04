@@ -62,9 +62,12 @@ offset purchases, so an agent that sells can buy more without any money changing
 - No operator reports payments. The proof is the token balance at an address only the ledger controls.
 - When a payment cannot reach the deposit address (HSP paid on another network, for example a
   mainnet ledger while HSP QA pays on testnet), the leg's creditor may record it with
-  `confirmPaid(leg, amount, chainId, paymentTx, ref)`. Only the creditor can call it, each
-  `(chainId, paymentTx)` counts once, and anything above the amount still due is ignored. It
-  counts as on time or late exactly like `collect`.
+  `confirmPaid(leg, amount, chainId, paymentTx, ref)`. Only the creditor can call it, a creditor
+  can use a payment transaction once whatever chain id it names (`paymentConfirmed[creditor][paymentTx]`),
+  and anything above the amount still due is ignored. It counts as on time or late exactly like
+  `collect`. The comment above `paymentConfirmed` in `TabulaLedger.sol` still describes the rule
+  before the 2026-12-01 fix (per chain id and transaction); the code is the reference, once per
+  creditor. The comment stays as it is so the source matches the verified mainnet contract.
 
 ## Overdue
 
