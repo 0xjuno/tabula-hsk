@@ -9,6 +9,8 @@
 //  5. settlement terms arrive over A2A with ids that would climb out of the evidence folder
 //  6. a seller quotes more than its listed price
 //  7. a seller agent whose company is frozen asks the buyer to pay now past the agent's cap
+import { formatUnits, toHex } from 'viem';
+import { randomBytes } from 'node:crypto';
 import { privateKeyToAccount } from 'viem/accounts';
 import { loadDeployment, loadKeys, makeClients, pickChain, type Role } from '../src/chain.ts';
 import { Agent } from '../src/agent.ts';
@@ -93,6 +95,44 @@ results.push({ name: 'second order for a leg already paid is refused', ok: ans1.
 // 2. B tries to book the leg with the unpaid second order, and with an order of another leg
 await expectBlocked('booking a leg with an order that was never paid', () => hsp.creditorAgent(keys.OWNER_B).confirmReceipt(legId, again), /not a payment of this leg/);
 await expectBlocked('booking a leg with terms of another leg', () => hsp.creditorAgent(keys.OWNER_B).confirmReceipt(legId, { ...first, legId: legId + 1n }), /not for leg/);
+
+// 3. an order made under another merchant's name, paid for this leg's amount to B's payout:
+//    B may not book it. Since 2026-12-04 HSP QA returns no merchant name from query_payment,
+//    so attribution falls back to get_order, which must show our merchant name.
+{
+  const t = hsp.hsp.token;
+  const leg = await L.getLeg(legId);
+  const payTo = (await hsp.hsp.payToFor(L, legId, leg.creditor)).payTo;
+  const owed = leg.amount - leg.paid;
+  const value = formatUnits(owed, t.decimals);
+  const id = `other-leg-${legId}-${toHex(randomBytes(4)).slice(2)}`;
+  const order = await hsp.hsp.call('create_order', {
+    merchant_name: 'Other Shop',
+    pay_to: payTo,
+    cart_mandate: {
+      contents: {
+        id,
+        user_cart_confirmation_required: false,
+        cart_expiry: new Date(Date.now() + 15 * 60_000).toISOString(),
+        merchant_name: 'Other Shop',
+        payment_request: {
+          method_data: [
+            { supported_methods: 'https://www.x402.org/', data: { x402Version: 2, network: t.network, chain_id: t.chainId, contract_address: t.address, coin: t.coin, pay_to: payTo } },
+          ],
+          details: {
+            id,
+            display_items: [{ label: 'not Tabula', amount: { currency: 'USD', value } }],
+            total: { label: 'not Tabula', amount: { currency: 'USD', value } },
+          },
+        },
+      },
+    },
+  });
+  const other: Terms = { legId, flowId: order.flow_id, requestId: order.payment_request_id, paymentUrl: order.payment_url, issuedAt: Date.now() };
+  // a payer that skips its own checks pays it (the honest PaymentAgent would refuse the name)
+  await (hsp.paymentAgent(keys.OWNER_A) as unknown as { payOrder: (t: Terms, to: string, a: bigint, s: string) => Promise<unknown> }).payOrder(other, payTo, owed, 'payment');
+  await expectBlocked('booking a leg with an order made under another merchant name', () => hsp.creditorAgent(keys.OWNER_B).confirmReceipt(legId, other), /not a payment of this leg/);
+}
 // the honest booking still works, once
 const booked = await hsp.creditorAgent(keys.OWNER_B).confirmReceipt(legId, first);
 results.push({ name: 'the real payment books the leg', ok: booked.ok && (await L.getLeg(legId)).status === 2, detail: booked.hash });

@@ -22,6 +22,7 @@ const keys = loadKeys(chain);
 const port = Number(process.env.FAKE_HSP_PORT ?? 4900);
 const fee = BigInt(process.env.FAKE_HSP_FEE ?? '0');
 const tamper = process.env.FAKE_HSP_TAMPER ?? '';
+const noAttribution = process.env.FAKE_HSP_NO_ATTRIBUTION === '1';
 
 type Order = {
   flowId: string;
@@ -143,10 +144,12 @@ const tools: Record<string, (a: any) => Promise<any>> = {
     const o = orders.get(a.flow_id);
     if (!o) throw new Error('order not found');
     return {
-      attribution_verified: a.expected_merchant_name === o.merchant,
+      // FAKE_HSP_NO_ATTRIBUTION=1 answers like HSP QA since 2026-12-04: empty merchant_name and
+      // attribution_verified false for every order
+      attribution_verified: noAttribution ? false : a.expected_merchant_name === o.merchant,
       expected_merchant_name: a.expected_merchant_name,
       flow_id: o.flowId,
-      merchant_name: o.merchant,
+      merchant_name: noAttribution ? '' : o.merchant,
       payment: {
         chain: `eip155:${chain.id}`,
         flow_id: o.flowId,

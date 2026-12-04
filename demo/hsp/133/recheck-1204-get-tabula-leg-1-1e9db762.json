@@ -1,0 +1,10 @@
+{
+  "queried_at": "2026-12-04T04:29:33.840Z",
+  "tool": "get_order",
+  "args": {
+    "flow_id": "1fd07841-1ed8-482b-824a-709a00160eca"
+  },
+  "response": {
+    "error": "tool get_order failed: gateway code 10003: payment timeout"
+  }
+}

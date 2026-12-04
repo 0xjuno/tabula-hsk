@@ -33,11 +33,13 @@ and A2A Settlement). Built from scratch during the hackathon; the first commit i
 - Run it. `npm install`, then `npm run demo` (Node 22.18+, Foundry): a local chain, the full
   cycle over the HSP rail against a local stand-in for HSP's server, 11 self-checks, then the
   dashboard on the result. About a minute after the install.
-- Try to break it. `bash agents/scripts/attacks-local.sh` runs 12 cases on the settlement path:
-  10 attacks that must be stopped (paying a leg twice, booking a leg with someone else's payment,
-  replaying a refused tab, a seller overcharging, and more) and 2 honest payments that must still
+- Try to break it. `bash agents/scripts/attacks-local.sh` runs 13 cases on the settlement path:
+  11 attacks that must be stopped (paying a leg twice, booking a leg with someone else's payment
+  or with an order under another merchant's name, replaying a refused tab, a seller overcharging,
+  and more) and 2 honest payments that must still
   go through. CI runs it on every push, with
-  33 contract tests (one fuzzed 10,000 times) and the HSP rail against a gateway that lies.
+  35 contract tests (two fuzzed 10,000 times, one of them random clearing cycles of 2 to 12
+  companies checked against an outside model) and the HSP rail against a gateway that lies.
 - The track brief, clause by clause. "The Payment Agent takes the receiving agent's payment
   terms": the company owed a leg opens the HSP order (`SettlementAgent.issueTerms`,
   `create_order`) and sends it over A2A. "and creates a Payment Mandate": the paying company's
@@ -114,6 +116,11 @@ What can go wrong and what bounds it: [docs/threat-model.md](docs/threat-model.m
   only clear money owed to itself, and each payment transaction counts once. The agents switch
   to this mode with `TABULA_SETTLE_CHAIN` and `TABULA_SETTLE_TOKEN`. Not deployed on mainnet
   yet.
+- Merchant attribution. Since 2026-12-04 HSP QA's `query_payment` returns an empty merchant name
+  and `attribution_verified: false` for every order, including ours that it verified on 12-01
+  (answers saved in `demo/hsp/133/recheck-1204-*`). When the name is empty, the creditor takes
+  attribution from HSP's order record for the same request id (`get_order` must show merchant
+  `Tabula`); any other merchant name is still refused. CI runs both behaviours.
 - Local runs. A stand-in for HSP's server (`agents/test/fake-hsp.ts`) answers the eight tools
   with the response shapes the QA server returned. Nothing it produces is presented as an HSP
   payment.

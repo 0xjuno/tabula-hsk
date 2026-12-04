@@ -159,7 +159,21 @@ async function paidOrder(hsp: HspSession, terms: Terms, payer: Address, payTo: A
   const status = String(p.status ?? q?.status ?? 'unknown');
   const problems: string[] = [];
   if (!['payment-safe', 'payment-finalized'].includes(status)) problems.push(`status ${status}`);
-  if (q?.attribution_verified !== true) problems.push('merchant attribution not verified');
+  if (q?.attribution_verified !== true) {
+    // Since 2026-12-04 HSP QA's query_payment returns merchant_name "" and attribution_verified
+    // false for every order, including ours that it verified on 12-01. Only in that case we
+    // establish attribution from our own order record: get_order must show our merchant name for
+    // the request id we issued. A different, non-empty merchant name is still refused, and the
+    // request id, payer, recipient, token, network and the on-chain transfer are checked below.
+    const named = typeof q?.merchant_name === 'string' && q.merchant_name !== '';
+    if (named) problems.push(`merchant ${q.merchant_name}, not ${MERCHANT_NAME}`);
+    else {
+      const order = await hsp.call('get_order', { flow_id: terms.flowId });
+      if (order?.merchant_name !== MERCHANT_NAME || order?.payment_request_id !== terms.requestId) {
+        problems.push('merchant attribution not verified');
+      }
+    }
+  }
   if (p.payment_request_id !== undefined && p.payment_request_id !== terms.requestId) problems.push(`request ${p.payment_request_id}`);
   if (p.payer_address !== undefined && !same(p.payer_address, payer)) problems.push(`payer ${p.payer_address}`);
   if (p.to_pay_address !== undefined && !same(p.to_pay_address, payTo)) problems.push(`recipient ${p.to_pay_address}`);
